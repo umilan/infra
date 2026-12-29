@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="600" viewBox="0 0 360 600" font-family="Roboto, Arial, sans-serif">
+  <rect width="360" height="600" fill="#fafafa"/>
+
+  <!-- App bar -->
+  <rect x="0" y="0" width="360" height="48" fill="#ffffff"/>
+  <line x1="0" y1="48" x2="360" y2="48" stroke="#e0e0e0" stroke-width="1"/>
+  <text x="16" y="30" font-size="17" fill="#212121">Projector remote</text>
+
+  <!-- Subtitle -->
+  <text x="16" y="78" font-size="14" fill="#424242">Y8Pro projector  (NEC addr 0x00)</text>
+
+  <!-- helper for buttons: light grey Material buttons like the device -->
+  <!-- POWER -->
+  <rect x="16" y="92" width="328" height="50" rx="4" fill="#cdd5d0"/>
+  <text x="180" y="123" font-size="16" font-weight="bold" fill="#212121" text-anchor="middle">POWER</text>
+
+  <!-- Volume row -->
+  <rect x="16"  y="154" width="104" height="52" rx="4" fill="#cdd5d0"/>
+  <text x="68"  y="185" font-size="15" fill="#212121" text-anchor="middle">Vol &#8722;</text>
+  <rect x="128" y="154" width="104" height="52" rx="4" fill="#cdd5d0"/>
+  <text x="180" y="185" font-size="15" fill="#212121" text-anchor="middle">Mute</text>
+  <rect x="240" y="154" width="104" height="52" rx="4" fill="#cdd5d0"/>
+  <text x="292" y="185" font-size="15" fill="#212121" text-anchor="middle">Vol +</text>
+
+  <!-- D-pad: Up -->
+  <rect x="128" y="216" width="104" height="58" rx="4" fill="#cdd5d0"/>
+  <text x="180" y="241" font-size="15" fill="#212121" text-anchor="middle">&#9650;</text>
+  <text x="180" y="259" font-size="14" fill="#212121" text-anchor="middle">Up</text>
+
+  <!-- D-pad: Left / OK / Right -->
+  <rect x="16"  y="282" width="104" height="58" rx="4" fill="#cdd5d0"/>
+  <text x="68"  y="316" font-size="15" fill="#212121" text-anchor="middle">&#9664; Left</text>
+  <rect x="128" y="282" width="104" height="58" rx="4" fill="#bcc7c0"/>
+  <text x="180" y="316" font-size="16" font-weight="bold" fill="#212121" text-anchor="middle">OK</text>
+  <rect x="240" y="282" width="104" height="58" rx="4" fill="#cdd5d0"/>
+  <text x="292" y="316" font-size="15" fill="#212121" text-anchor="middle">Right &#9654;</text>
+
+  <!-- D-pad: Down -->
+  <rect x="128" y="348" width="104" height="58" rx="4" fill="#cdd5d0"/>
+  <text x="180" y="373" font-size="15" fill="#212121" text-anchor="middle">&#9660;</text>
+  <text x="180" y="391" font-size="14" fill="#212121" text-anchor="middle">Down</text>
+
+  <!-- Navigation row -->
+  <rect x="16"  y="414" width="104" height="52" rx="4" fill="#cdd5d0"/>
+  <text x="68"  y="441" font-size="13" fill="#212121" text-anchor="middle">Back / Home</text>
+  <rect x="128" y="414" width="104" height="52" rx="4" fill="#cdd5d0"/>
+  <text x="180" y="445" font-size="15" fill="#212121" text-anchor="middle">Exit</text>
+  <rect x="240" y="414" width="104" height="52" rx="4" fill="#cdd5d0"/>
+  <text x="292" y="445" font-size="14" fill="#212121" text-anchor="middle">Fn (0x0F)</text>
+
+  <!-- note -->
+  <text x="16" y="494" font-size="11.5" fill="#616161">Some keys (Menu, Source, real Home) aren&#39;t mapped yet &#8212; find</text>
+  <text x="16" y="510" font-size="11.5" fill="#616161">them with the scanner, then tell which command does what.</text>
+
+  <!-- scanner button -->
+  <rect x="16" y="524" width="328" height="46" rx="4" fill="#cdd5d0"/>
+  <text x="180" y="552" font-size="14" fill="#212121" text-anchor="middle">Open scanner (find more codes)</text>
+</svg>
