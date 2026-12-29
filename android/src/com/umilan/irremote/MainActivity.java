@@ -92,6 +92,18 @@ public class MainActivity extends Activity {
             }
         }));
 
+        TextView proj = new TextView(this);
+        proj.setText("\nProjector");
+        proj.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        proj.setPadding(0, dp(8), 0, 0);
+        root.addView(proj);
+
+        root.addView(makeButton("Projector scanner (find \u0026 save IR codes)", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new android.content.Intent(MainActivity.this, ScannerActivity.class));
+            }
+        }));
+
         TextView upd = new TextView(this);
         upd.setText("\nUpdates");
         upd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.umilan.irremote"
-    android:versionCode="3"
-    android:versionName="1.1">
+    android:versionCode="4"
+    android:versionName="1.2">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
 
@@ -33,6 +33,10 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".ScannerActivity"
+            android:exported="false" />
 
         <!-- Serves the downloaded update APK to the system installer via a
              content:// URI (file:// is forbidden on API 24+). Minimal in-tree
