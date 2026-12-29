@@ -1,7 +1,9 @@
 package com.umilan.irremote;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.hardware.ConsumerIrManager;
@@ -14,6 +16,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 
 /**
@@ -89,11 +92,73 @@ public class MainActivity extends Activity {
             }
         }));
 
+        TextView upd = new TextView(this);
+        upd.setText("\nUpdates");
+        upd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        upd.setPadding(0, dp(8), 0, 0);
+        root.addView(upd);
+
+        root.addView(makeButton("Check for updates", new View.OnClickListener() {
+            @Override public void onClick(View v) { checkForUpdates(true); }
+        }));
+
         ScrollView scroll = new ScrollView(this);
         scroll.addView(root);
         setContentView(scroll);
 
         refreshStatus();
+
+        // Auto-check once on launch; silent unless an update is available.
+        checkForUpdates(false);
+    }
+
+    // ---- Self-update ------------------------------------------------------
+
+    private void checkForUpdates(final boolean manual) {
+        if (manual) toast("Checking for updates\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final Updater.Info info = Updater.check(MainActivity.this);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (info.newer) showUpdateDialog(info);
+                            else if (manual) toast("Up to date (v" + appVersion() + ")");
+                        }
+                    });
+                } catch (final Exception e) {
+                    if (manual) postToast("Update check failed: " + e.getMessage());
+                }
+            }
+        }).start();
+    }
+
+    private void showUpdateDialog(final Updater.Info info) {
+        new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage("Version " + info.versionName + " is available (you have v"
+                        + appVersion() + ").\n\nDownload and install now?")
+                .setPositiveButton("Install", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { downloadAndInstall(info); }
+                })
+                .setNegativeButton("Later", null)
+                .show();
+    }
+
+    private void downloadAndInstall(final Updater.Info info) {
+        toast("Downloading v" + info.versionName + "\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final File apk = Updater.download(MainActivity.this, info);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() { Updater.install(MainActivity.this, apk); }
+                    });
+                } catch (Exception e) {
+                    postToast("Download failed: " + e.getMessage());
+                }
+            }
+        }).start();
     }
 
     private String appVersion() {
