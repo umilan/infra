@@ -98,6 +98,12 @@ public class MainActivity extends Activity {
         proj.setPadding(0, dp(8), 0, 0);
         root.addView(proj);
 
+        root.addView(makeButton("Projector remote (Y8Pro)", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new android.content.Intent(MainActivity.this, ProjectorActivity.class));
+            }
+        }));
+
         root.addView(makeButton("Projector scanner (find \u0026 save IR codes)", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 startActivity(new android.content.Intent(MainActivity.this, ScannerActivity.class));
