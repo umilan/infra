@@ -1,0 +1,103 @@
+微影 Y8Pro projector — menu / navigation map
+=============================================
+Firmware : "NewTV聚光" Android launcher
+Platform : Projector   |   Series: P_WX2XT-M6582   |   Device: P_WX042-XT
+Android  : 9.0   |   Software: 99900097   |   Built: 2022-12-01 11:13:15
+WiFi MAC : 14:1B:30:FF:85:07
+(mapped from screen recording IMG_9060.mp4)
+
+Legend:  →  opens submenu / value on the right    [ ] note
+
+
+HOME  (主页 / launcher)
+├─ Top status bar
+│   ├─ 1月1日 星期五           date + weekday
+│   ├─ 🌡 temperature
+│   └─ quick icons: 热剧(Hot drama) · 文件(Files) · 消息(Messages) ·
+│                   搜索(Search) · 用户(User) · 设置(Settings)
+└─ App tiles
+    ├─ NewTV聚光            (built-in video portal)
+    ├─ 我的应用            My Apps
+    ├─ 手机投屏            Phone screen-cast
+    ├─ WPS投影宝           WPS cast
+    ├─ CIBN酷喵            CIBN video
+    ├─ 小电视              Mini TV
+    ├─ 设置                SETTINGS            (see below)
+    ├─ 文件管理            File manager
+    ├─ 投屏器              Cast receiver
+    └─ 应用市场            App market / store
+
+
+设置  SETTINGS  (left rail, 5 sections)
+│
+├─ 投影设置  Projection settings
+│   ├─ 安装模式          Install mode        → 正装正投 (Front / desktop)
+│   │                                          [front/rear × ceiling/desk]
+│   ├─ 梯形校正          Keystone correction → grid adjust
+│   │                     [controls: ▲▼◀▶ = adjust · BACK = exit · MENU = reset]
+│   ├─ 两点联动          Two-point linkage   → corner/keystone pair adjust
+│   ├─ 缩放              Zoom               → zoom adjust (▲▼ keys)
+│   └─ 重置              Reset (projection)
+│
+├─ 网络  Network
+│   ├─ 无线网络          Wi-Fi               → ON / OFF toggle
+│   └─ 可用网络          Available networks  → SSID list
+│                          (Nova doba, UPCFAB9AC1, kyptik1, T-187707, T-259728, …)
+│
+├─ 蓝牙  Bluetooth
+│   ├─ 蓝牙开关          Bluetooth switch    → ON / OFF
+│   └─ 蓝牙设备 / 已配对  Paired / found devices
+│                          (A24 pod…, SANAstb…, …)
+│
+├─ 通用  General
+│   └─ 输入法            Input method        → 搜狗输入法TV版 (Sogou TV)
+│        └─ (only option; pick active IME)
+│        ***  NO "language / 语言" item exists here — see note below  ***
+│
+└─ 系统与设备  System & devices
+    ├─ 本机信息          Device info (read-only)
+    │     平台 Projector · 系列 P_WX2XT-M6582 · 设备号 P_WX042-XT
+    │     Android 9.0 · 软件号 99900097 · 编译时间 2022-12-01
+    │     串号(serial) · MAC地址(无线) 14:1B:30:FF:85:07 · MAC地址(蓝牙)
+    ├─ 存储设置          Storage settings
+    └─ 恢复出厂设置      Factory reset       → confirm 取消(Cancel)/确定(OK)
+
+
+Other screens seen
+├─ 消息中心  Message center            → (empty: "没有消息")
+├─ 安装 / 应用  Installed apps          → "本地没有可安装软件" (no local installer)
+└─ Network-error overlay               → 重试(Retry) / 去连接(Connect)
+
+
+========================================================================
+LANGUAGE SWITCH — where to find it
+========================================================================
+Short answer: this firmware has NO language switch in its menus.
+  • 设置 → 通用 (General) contains ONLY 输入法 (Input Method).
+  • 系统与设备 (System & devices) has only Device-info / Storage / Factory-reset.
+  • The stock Android "Languages & input" screen is HIDDEN by the custom
+    "NewTV聚光" launcher.
+
+To change the system language you must reach stock Android Settings:
+
+1) ADB over Wi-Fi (most reliable; many of these firmwares leave port 5555 open)
+     - Find the projector IP:  Settings → 网络 → (connected network details)
+     - From a PC/Mac on the same Wi-Fi:
+         adb connect <projector-ip>:5555
+         adb shell am start -a android.settings.LOCALE_SETTINGS
+     - In the Languages page: add "English", drag it to the TOP of the list.
+
+2) If that activity is missing, use MoreLocale 2 (app) + adb permission:
+         adb install MoreLocale2.apk
+         adb shell pm grant jp.co.c_lis.ccl.morelocale android.permission.CHANGE_CONFIGURATION
+     - Open MoreLocale 2 → pick English.
+
+3) No ADB? Sideload "Activity Launcher" (活动启动器) from the 应用市场
+   (App market) or a USB stick, open it, scroll to Settings (设置) entries,
+   launch "语言和输入法 / Language & input".
+
+CAVEAT: Even after setting Android locale = English, the home launcher
+("NewTV聚光") is likely hard-coded Chinese and may stay Chinese; only the
+stock Android apps/dialogs switch. For a fully English UI you'd replace the
+launcher (install another launcher from the app market) — or accept
+Chinese home + English system/apps.
