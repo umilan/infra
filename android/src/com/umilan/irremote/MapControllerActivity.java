@@ -47,30 +47,33 @@ import java.util.Locale;
 public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private static final int REQ_ENABLE_BT = 10, REQ_PHOTO = 11, REQ_CALIB = 12;
-    private static final int PEN = 0, RECT = 1, OVAL = 2, LINE = 3, SELECT = 4;
+    private static final int PEN = 0, RECT = 1, OVAL = 2, LINE = 3, SELECT = 4, ERASER = 5;
 
     private static final int[] PALETTE = {
             0xFFFFFFFF, 0xFFFF1744, 0xFF00E676, 0xFF2979FF,
             0xFFFFEA00, 0xFF00E5FF, 0xFFE040FB, 0xFFFF6D00
     };
-    private static final int[] WIDTHS = {2, 4, 6, 10, 16};
+    private static final int[] WIDTHS = {1, 2, 4, 6, 10, 16};
     private static final int BTN_BG = 0xFF2E2E2E, BTN_FG = 0xFFECECEC;
 
     private BtLink link;
     private boolean connected;
     private int strokeIdx = 1, fillIdx = 3;
     private boolean fillOn = true;
-    private int widthIdx = 1;
-    private float strokeDp = WIDTHS[1];
+    private int widthIdx = 2;
+    private float strokeDp = WIDTHS[2];
     private int tool = PEN;
+    private boolean penPressure = true;
 
     private TextView statusView, widthValue;
     private Button connectBtn, webBtn, frameBtn, restoreBtn;
     private android.widget.CheckBox fillCheck;
     private WebServer web;
-    private final Button[] toolBtns = new Button[5];
+    private final Button[] toolBtns = new Button[6];
     private final View[] fillSw = new View[8], strokeSw = new View[8];
     private LinearLayout topBar, sidebar;
+    private View dragHandle;
+    private int sidebarW;
     private boolean frameOn, uiHidden;
     private long lastSceneSend;
     private Pad pad;
@@ -85,26 +88,27 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         pad = new Pad(this);
 
-        // ---- top action bar: title + scene / view / connection ----
+        // ---- top action bar (slim): title + scene / view / connection ----
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setBackgroundColor(0xFF0A0A0A);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(10), dp(5), dp(6), dp(5));
+        topBar.setPadding(dp(10), dp(3), dp(5), dp(3));
         TextView title = new TextView(this);
-        title.setText("Mapping Controller");
+        title.setText("Mapping");
         title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        frameBtn = barButton(topBar, "\u26F6 Frame", click(new Runnable() { public void run() { toggleFrame(); } }));
-        barButton(topBar, "\u2922 Fit", click(new Runnable() { public void run() { pad.resetView(); } }));
-        barButton(topBar, "\uD83D\uDE48 Hide UI", click(new Runnable() { public void run() { toggleHideUi(); } }));
-        barButton(topBar, "\uD83D\uDCF7 Calib", click(new Runnable() { public void run() { takePhoto(); } }))
+        frameBtn = iconBar(topBar, Lucide.FRAME, "Frame", new Runnable() { public void run() { toggleFrame(); } });
+        iconBar(topBar, Lucide.MAXIMIZE, "Fit", new Runnable() { public void run() { pad.resetView(); } });
+        iconBar(topBar, Lucide.EYE_OFF, "Hide UI", new Runnable() { public void run() { toggleHideUi(); } });
+        iconBar(topBar, Lucide.CAMERA, "Calibrate", new Runnable() { public void run() { takePhoto(); } })
             .setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
-        webBtn = barButton(topBar, "\uD83C\uDF10 Web", click(new Runnable() { public void run() { toggleWeb(); } }));
-        connectBtn = barButton(topBar, "\uD83D\uDD17 Connect", click(new Runnable() { public void run() { pickDevice(); } }));
+        webBtn = iconBar(topBar, Lucide.GLOBE, "Web receiver", new Runnable() { public void run() { toggleWeb(); } });
+        connectBtn = iconBar(topBar, Lucide.LINK, "Connect", new Runnable() { public void run() { pickDevice(); } });
+        iconBar(topBar, Lucide.SETTINGS, "Settings", new Runnable() { public void run() { showSettings(); } });
 
         // ---- left sidebar: Tools / Fill / Stroke / Actions ----
         LinearLayout side = new LinearLayout(this);
@@ -112,11 +116,16 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         side.setPadding(0, dp(2), 0, dp(10));
 
         sectionLabel(side, "Tools");
-        toolBtns[SELECT] = toolButton(side, "\u25B7 Select", SELECT);
-        toolBtns[PEN]    = toolButton(side, "\u270F Pen", PEN);
-        toolBtns[LINE]   = toolButton(side, "\u2571 Line", LINE);
-        toolBtns[RECT]   = toolButton(side, "\u25AD Rect", RECT);
-        toolBtns[OVAL]   = toolButton(side, "\u25EF Oval", OVAL);
+        LinearLayout toolRow = new LinearLayout(this);
+        toolRow.setOrientation(LinearLayout.HORIZONTAL);
+        toolRow.setPadding(dp(8), dp(2), dp(8), dp(2));
+        toolBtns[SELECT] = iconTool(toolRow, Lucide.POINTER, "Select", SELECT);
+        toolBtns[PEN]    = iconTool(toolRow, Lucide.PENCIL,  "Pen", PEN);
+        toolBtns[LINE]   = iconTool(toolRow, Lucide.SLASH,   "Line", LINE);
+        toolBtns[RECT]   = iconTool(toolRow, Lucide.SQUARE,  "Rect", RECT);
+        toolBtns[OVAL]   = iconTool(toolRow, Lucide.CIRCLE,  "Oval", OVAL);
+        toolBtns[ERASER] = iconTool(toolRow, Lucide.ERASER,  "Eraser", ERASER);
+        side.addView(toolRow);
 
         fillHeader(side);
         swatchGrid(side, fillSw, true);
@@ -126,13 +135,16 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         sectionLabel(side, "Actions");
         LinearLayout a1 = rowH(side);
-        actionBtn(a1, "\u21B6", click(new Runnable() { public void run() { undo(); } }));
-        actionBtn(a1, "\u21B7", click(new Runnable() { public void run() { redo(); } }));
-        actionBtn(a1, "\uD83D\uDDD1", click(new Runnable() { public void run() { doClear(); } }));
+        iconAction(a1, Lucide.UNDO, click(new Runnable() { public void run() { undo(); } }));
+        iconAction(a1, Lucide.REDO, click(new Runnable() { public void run() { redo(); } }));
+        // Clear: tap = confirm dialog, long-press = clear immediately (no dialog)
+        Button clearBtn = iconAction(a1, Lucide.X, click(new Runnable() { public void run() { doClear(); } }));
+        clearBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { pad.clearAll(); wire("CLR"); toast("Cleared"); return true; } });
         LinearLayout a2 = rowH(side);
-        actionBtn(a2, "\u2B06", click(new Runnable() { public void run() { pad.bringSelFront(); } }));
-        actionBtn(a2, "\u2B07", click(new Runnable() { public void run() { pad.sendSelBack(); } }));
-        actionBtn(a2, "\u2716", click(new Runnable() { public void run() { pad.deleteSelected(); } }));
+        iconAction(a2, Lucide.ARROW_UP, click(new Runnable() { public void run() { pad.bringSelFront(); } }));
+        iconAction(a2, Lucide.ARROW_DOWN, click(new Runnable() { public void run() { pad.sendSelBack(); } }));
+        iconAction(a2, Lucide.TRASH, click(new Runnable() { public void run() { pad.deleteSelected(); } }));
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
@@ -151,9 +163,29 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         sidebar.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         sidebar.addView(statusView);
 
+        sidebarW = dp(156);
+        dragHandle = new View(this);
+        dragHandle.setBackgroundColor(0xFF2A2A2A);
+        dragHandle.setOnTouchListener(new View.OnTouchListener() {
+            float startX; int startW;
+            @Override public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = e.getRawX(); startW = sidebar.getLayoutParams().width; return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        int nw = Math.max(dp(104), Math.min(dp(320), (int) (startW + (e.getRawX() - startX))));
+                        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) sidebar.getLayoutParams();
+                        lp.width = nw; sidebar.setLayoutParams(lp); sidebarW = nw; return true;
+                    }
+                }
+                return true;
+            }
+        });
+
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.HORIZONTAL);
-        body.addView(sidebar, new LinearLayout.LayoutParams(dp(156), LinearLayout.LayoutParams.MATCH_PARENT));
+        body.addView(sidebar, new LinearLayout.LayoutParams(sidebarW, LinearLayout.LayoutParams.MATCH_PARENT));
+        body.addView(dragHandle, new LinearLayout.LayoutParams(dp(8), LinearLayout.LayoutParams.MATCH_PARENT));
         body.addView(pad, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
         LinearLayout root = new LinearLayout(this);
@@ -339,7 +371,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private void toggleFrame() {
         frameOn = !frameOn;
-        frameBtn.setText(frameOn ? "\u26F6 Frame \u2713" : "\u26F6 Frame");
+        setBtnColor(frameBtn, frameOn ? 0xFF1565C0 : BTN_BG);
         pad.setFrame(frameOn);
         wire("FRAME " + (frameOn ? "1" : "0"));
         updateWebSnapshot();
@@ -438,7 +470,23 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         int vis = uiHidden ? View.GONE : View.VISIBLE;
         topBar.setVisibility(vis);
         sidebar.setVisibility(vis);
+        if (dragHandle != null) dragHandle.setVisibility(vis);
         restoreBtn.setVisibility(uiHidden ? View.VISIBLE : View.GONE);
+    }
+
+    private void showSettings() {
+        final android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setText("  Pen pressure (S-Pen / stylus)");
+        cb.setChecked(penPressure);
+        int p = dp(16);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(p, p, p, p);
+        box.addView(cb);
+        new AlertDialog.Builder(this).setTitle("Settings").setView(box)
+                .setPositiveButton("Done", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { penPressure = cb.isChecked(); } })
+                .show();
     }
 
     private int currentColor() { return PALETTE[strokeIdx]; }
@@ -542,6 +590,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private float fixX, fixY;
         private float bMinX, bMinY, bMaxX, bMaxY;
         private final ArrayList<Float> penPts = new ArrayList<>();
+        private float curPressure = 1f, sumPressure;
+        private int pressCount;
 
         private float zoom = 1f, panX = 0f, panY = 0f;
         private ScaleGestureDetector scaleDet;
@@ -670,8 +720,24 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             }
             sp.setStyle(Paint.Style.STROKE);
             sp.setColor(currentColor());
-            sp.setStrokeWidth(Math.max(1f, strokeDp * density));
+            sp.setStrokeWidth(Math.max(1f, penW() * density));
             c.drawPath(livePath, sp);
+        }
+
+        private float penW() {
+            if (!penPressure) return strokeDp;
+            float f = curPressure;
+            if (f < 0.15f) f = 0.15f; if (f > 1.6f) f = 1.6f;
+            return strokeDp * f;
+        }
+
+        private void eraseAt(float nx, float ny) {
+            int hit = hitTest(nx, ny);
+            if (hit >= 0) {
+                scene.remove(hit);
+                if (sel == hit) setSel(-1); else if (sel > hit) setSel(sel - 1);
+                sendSceneThrottled(); invalidate();
+            }
         }
 
         private void drawCorners(Canvas c) {
@@ -700,6 +766,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     multi = false; ignoreTouch = false;
+                    curPressure = e.getPressure(0);
                     startContent(e.getX(0), e.getY(0));
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
@@ -713,6 +780,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                         panX += fx - prevFocusX; panY += fy - prevFocusY;
                         prevFocusX = fx; prevFocusY = fy; clampPan(); invalidate();
                     } else if (!multi && !ignoreTouch) {
+                        curPressure = e.getPressure(0);
                         moveContent(e.getX(0), e.getY(0));
                     }
                     return true;
@@ -760,10 +828,12 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             sx = nx; sy = ny;
             if (tool == PEN) {
                 gesture = 4; penPts.clear(); penPts.add(nx); penPts.add(ny);
-                wire(fmt("DN %s %s %s %s", Integer.toHexString(currentColor()), f(strokeDp), f(nx), f(ny)));
+                sumPressure = curPressure; pressCount = 1;
+                wire(fmt("DN %s %s %s %s", Integer.toHexString(currentColor()), f(penW()), f(nx), f(ny)));
                 invalidate();
                 return;
             }
+            if (tool == ERASER) { gesture = 5; eraseAt(nx, ny); return; }
             if (tool == SELECT) {
                 if (sel >= 0 && sel < scene.size()) {
                     int corner = handleAt(scene.get(sel), px, py);
@@ -787,11 +857,13 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     float lx = penPts.get(n - 2), ly = penPts.get(n - 1);
                     if (Math.abs(nx - lx) + Math.abs(ny - ly) > 0.004f) {
                         penPts.add(nx); penPts.add(ny);
+                        sumPressure += curPressure; pressCount++;
                         wire(fmt("MV %s %s", f(nx), f(ny)));
                         invalidate();
                     }
                     return;
                 }
+                case 5: eraseAt(nx, ny); return;
                 case 1: { Shape s = scene.get(sel); s.pts[2] = nx; s.pts[3] = ny; sendSceneThrottled(); invalidate(); return; }
                 case 2: { scene.get(sel).translateFrom(startPts, nx - sx, ny - sy); sendSceneThrottled(); invalidate(); return; }
                 case 3: {
@@ -807,9 +879,14 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 float[] p = new float[penPts.size() < 4 ? 4 : penPts.size()];
                 for (int i = 0; i < penPts.size(); i++) p[i] = penPts.get(i);
                 if (penPts.size() < 4) { p[0] = penPts.get(0); p[1] = penPts.get(1); p[2] = p[0] + 0.001f; p[3] = p[1]; }
-                scene.add(new Shape('P', currentColor(), false, 0, strokeDp, p));
+                float avg = sumPressure / Math.max(1, pressCount);
+                if (avg < 0.15f) avg = 0.15f; if (avg > 1.6f) avg = 1.6f;
+                float w = penPressure ? strokeDp * avg : strokeDp;
+                scene.add(new Shape('P', currentColor(), false, 0, w, p));
                 commit();
                 wire("UP");
+            } else if (gesture == 5) {
+                commit();
             } else if (gesture == 1) {
                 Shape s = scene.get(sel);
                 if (Math.abs(s.pts[2] - s.pts[0]) < 0.01f && Math.abs(s.pts[3] - s.pts[1]) < 0.01f) { scene.remove(sel); setSel(-1); }
@@ -949,6 +1026,59 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         r.setPadding(dp(6), 0, dp(6), 0);
         parent.addView(r);
         return r;
+    }
+
+    /** A slim top-bar icon button; long-press shows its name as a toast. */
+    private Button iconBar(LinearLayout parent, String[] icon, final String label, final Runnable r) {
+        Button b = new Button(this);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setPadding(dp(9), 0, dp(9), 0);
+        b.setGravity(Gravity.CENTER);
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
+        b.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { toast(label); return true; } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
+        lp.setMargins(dp(3), 0, 0, 0);
+        b.setLayoutParams(lp);
+        parent.addView(b);
+        return b;
+    }
+
+    /** An icon-only tool button in the inline Tools row (equal width). */
+    private Button iconTool(LinearLayout row, String[] icon, final String label, final int t) {
+        Button b = new Button(this);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setPadding(0, 0, 0, 0);
+        b.setGravity(Gravity.CENTER);
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(20), BTN_FG, icon), null, null, null);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setTool(t); } });
+        b.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { toast(label); return true; } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        b.setLayoutParams(lp);
+        row.addView(b);
+        return b;
+    }
+
+    /** An icon-only action button in an Actions row (equal width). */
+    private Button iconAction(LinearLayout row, String[] icon, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setPadding(0, 0, 0, 0);
+        b.setGravity(Gravity.CENTER);
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(20), BTN_FG, icon), null, null, null);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        lp.setMargins(dp(3), dp(3), dp(3), 0);
+        b.setLayoutParams(lp);
+        row.addView(b);
+        return b;
     }
 
     private int dp(int v) {
