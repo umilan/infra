@@ -1,55 +1,65 @@
 <!doctype html><html><head><meta charset="utf-8"><style>
   html,body{margin:0}
-  .screen{width:1280px;height:720px;background:#fff;font-family:Roboto,Arial,sans-serif;display:flex;flex-direction:column}
-  .row{display:flex;gap:6px;padding:5px 6px 0 6px}
-  .btn{flex:1;height:42px;border-radius:5px;background:#E4E4E4;color:#111;font-size:14px;
+  .screen{width:1280px;height:720px;background:#fff;font-family:Roboto,Arial,sans-serif;display:flex;flex-direction:column;position:relative}
+  .row{display:flex;gap:6px;padding:4px 6px 0 6px}
+  .btn{flex:1;height:40px;border-radius:5px;background:#E4E4E4;color:#111;font-size:13px;
        display:flex;align-items:center;justify-content:center;box-shadow:0 1px 2px rgba(0,0,0,.25)}
   .btn.active{background:#1565C0;color:#fff}
   .btn.col{background:#FF1744;color:#fff}
-  .status{font-size:13px;color:#616161;padding:4px 12px 2px}
+  .btn.green{background:#2E7D32;color:#fff}
+  .status{font-size:12px;color:#616161;padding:3px 12px 1px}
   .pad{flex:1}
+  .pop{position:absolute;top:92px;left:905px;background:#fff;border-radius:6px;padding:8px;
+       box-shadow:0 6px 18px rgba(0,0,0,.35);display:flex;gap:8px;z-index:5}
+  .sw{width:38px;height:38px;border-radius:5px;border:1px solid #BDBDBD;box-sizing:border-box}
+  .sw.on{border:3px solid #000}
 </style></head><body>
 <div class="screen">
   <div class="row">
-    <div class="btn">Connect</div><div class="btn">Frame ✓</div><div class="btn">Calib</div>
-    <div class="btn">Clear</div><div class="btn">Fit</div>
+    <div class="btn green">🔗 Connect</div><div class="btn">⛶ Frame ✓</div><div class="btn">📷 Calib</div>
+    <div class="btn">⤢ Fit</div><div class="btn">🙈 Hide UI</div>
   </div>
   <div class="row">
-    <div class="btn">Pen</div><div class="btn">Rect</div><div class="btn">Oval</div><div class="btn">Line</div>
-    <div class="btn active">Select</div><div class="btn col">Color</div><div class="btn">Fill off</div>
+    <div class="btn">✏ Pen</div><div class="btn">▭ Rect</div><div class="btn">◯ Oval</div><div class="btn">╱ Line</div>
+    <div class="btn active">⌖ Select</div><div class="btn col">🎨 Color</div><div class="btn">▱ Fill</div>
   </div>
   <div class="row">
-    <div class="btn">To front</div><div class="btn">To back</div><div class="btn">Delete</div>
+    <div class="btn">↶ Undo</div><div class="btn">↷ Redo</div><div class="btn">━ 4</div><div class="btn">🗑 Clear</div>
+  </div>
+  <div class="row">
+    <div class="btn">⬆ To front</div><div class="btn">⬇ To back</div><div class="btn">✖ Delete</div>
   </div>
   <div class="status">Connected: CY300 &nbsp;—&nbsp; draw on the straightened view (long-press Calib to clear).</div>
-  <svg class="pad" viewBox="0 0 1280 556" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
-    <rect x="0" y="0" width="1280" height="556" fill="#1C1C1C"/>
-    <!-- drawing area (projector aspect) -->
-    <rect x="190" y="28" width="900" height="500" fill="#101010"/>
-    <!-- faint rectified-photo hint -->
+  <svg class="pad" viewBox="0 0 1280 500" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+    <rect x="0" y="0" width="1280" height="500" fill="#1C1C1C"/>
+    <rect x="200" y="24" width="880" height="452" fill="#101010"/>
     <g stroke="#ffffff" stroke-opacity="0.06">
-      <line x1="190" y1="128" x2="1090" y2="128"/><line x1="190" y1="278" x2="1090" y2="278"/>
-      <line x1="190" y1="428" x2="1090" y2="428"/><line x1="440" y1="28" x2="440" y2="528"/>
-      <line x1="640" y1="28" x2="640" y2="528"/><line x1="840" y1="28" x2="840" y2="528"/>
+      <line x1="200" y1="137" x2="1080" y2="137"/><line x1="200" y1="250" x2="1080" y2="250"/>
+      <line x1="200" y1="363" x2="1080" y2="363"/><line x1="420" y1="24" x2="420" y2="476"/>
+      <line x1="640" y1="24" x2="640" y2="476"/><line x1="860" y1="24" x2="860" y2="476"/>
     </g>
-    <!-- oval (green, outline) -->
-    <ellipse cx="770" cy="205" rx="125" ry="78" fill="none" stroke="#00E676" stroke-width="4"/>
-    <!-- freehand (yellow) -->
-    <path d="M330,370 q40,-45 85,-10 q40,30 80,-5 q45,-35 95,5" fill="none" stroke="#FFEA00" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- line (orange) -->
-    <line x1="600" y1="440" x2="900" y2="480" stroke="#FF6D00" stroke-width="4" stroke-linecap="round"/>
-    <!-- rectangle (blue, filled, SELECTED) -->
-    <rect x="330" y="150" width="235" height="150" fill="#2979FF" fill-opacity="0.6" stroke="#2979FF" stroke-width="4"/>
-    <!-- selection box + handles -->
-    <rect x="330" y="150" width="235" height="150" fill="none" stroke="#40C4FF" stroke-width="2.5" stroke-dasharray="9 7"/>
+    <ellipse cx="770" cy="185" rx="120" ry="72" fill="none" stroke="#00E676" stroke-width="4"/>
+    <path d="M335,330 q40,-42 85,-10 q40,28 80,-5 q45,-32 95,5" fill="none" stroke="#FFEA00" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="600" y1="395" x2="900" y2="430" stroke="#FF6D00" stroke-width="4" stroke-linecap="round"/>
+    <rect x="335" y="135" width="225" height="140" fill="#2979FF" fill-opacity="0.6" stroke="#2979FF" stroke-width="4"/>
+    <rect x="335" y="135" width="225" height="140" fill="none" stroke="#40C4FF" stroke-width="2.5" stroke-dasharray="9 7"/>
     <g fill="#40C4FF">
-      <rect x="322" y="142" width="16" height="16"/><rect x="557" y="142" width="16" height="16"/>
-      <rect x="557" y="292" width="16" height="16"/><rect x="322" y="292" width="16" height="16"/>
+      <rect x="327" y="127" width="16" height="16"/><rect x="552" y="127" width="16" height="16"/>
+      <rect x="552" y="267" width="16" height="16"/><rect x="327" y="267" width="16" height="16"/>
     </g>
-    <!-- frame corner markers (red/green/blue/yellow) -->
-    <circle cx="190" cy="28" r="10" fill="#FF1744"/><circle cx="1090" cy="28" r="10" fill="#00E676"/>
-    <circle cx="1090" cy="528" r="10" fill="#2979FF"/><circle cx="190" cy="528" r="10" fill="#FFEA00"/>
-    <!-- area border -->
-    <rect x="190" y="28" width="900" height="500" fill="none" stroke="#9E9E9E" stroke-width="2"/>
+    <circle cx="200" cy="24" r="9" fill="#FF1744"/><circle cx="1080" cy="24" r="9" fill="#00E676"/>
+    <circle cx="1080" cy="476" r="9" fill="#2979FF"/><circle cx="200" cy="476" r="9" fill="#FFEA00"/>
+    <rect x="200" y="24" width="880" height="452" fill="none" stroke="#9E9E9E" stroke-width="2"/>
   </svg>
+  <!-- open colour dropdown under the Color button -->
+  <div class="pop">
+    <div class="sw" style="background:#fff"></div>
+    <div class="sw on" style="background:#FF1744"></div>
+    <div class="sw" style="background:#00E676"></div>
+    <div class="sw" style="background:#2979FF"></div>
+    <div class="sw" style="background:#FFEA00"></div>
+    <div class="sw" style="background:#00E5FF"></div>
+    <div class="sw" style="background:#E040FB"></div>
+    <div class="sw" style="background:#FF6D00"></div>
+  </div>
 </div></body></html>
