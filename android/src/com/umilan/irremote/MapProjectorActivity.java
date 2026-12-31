@@ -136,6 +136,7 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         private final Paint bracket = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint statusP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint checkP = new Paint();   // crisp B/W calibration squares (no AA)
 
         // corner colours foreshadow M2.5 auto-detect: TL red, TR green, BR blue, BL yellow
         private final int[] cornerColors = {0xFFFF1744, 0xFF00E676, 0xFF2979FF, 0xFFFFEA00};
@@ -158,6 +159,7 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             label.setFakeBoldText(true);
             statusP.setColor(0xCCFFFFFF);
             statusP.setTextSize(13 * density);
+            checkP.setStyle(Paint.Style.FILL);
         }
 
         void setStatus(String s) { status = s; invalidate(); }
@@ -191,14 +193,21 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
 
         @Override protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
-            for (Shape sh : scene) sh.draw(c, 0, 0, w, h, density, stroke, fillP);
-            for (Stroke s : strokes) {
-                stroke.setStyle(Paint.Style.STROKE);
-                stroke.setColor(s.color);
-                stroke.setStrokeWidth(s.wPx);
-                c.drawPath(s.path, stroke);
+            if (frameOn) {
+                // Calibration mode: hide all painted content; show only the
+                // high-contrast corner markers on black, so the projected frame
+                // is easy to photograph and align.
+                c.drawColor(Color.BLACK);
+                drawFrame(c);
+            } else {
+                for (Shape sh : scene) sh.draw(c, 0, 0, w, h, density, stroke, fillP);
+                for (Stroke s : strokes) {
+                    stroke.setStyle(Paint.Style.STROKE);
+                    stroke.setColor(s.color);
+                    stroke.setStrokeWidth(s.wPx);
+                    c.drawPath(s.path, stroke);
+                }
             }
-            if (frameOn) drawFrame(c);
             if (status != null && status.length() > 0) {
                 c.drawText(status, 16 * density, 22 * density, statusP);
             }
@@ -208,25 +217,45 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             int w = getWidth(), h = getHeight();
             float t = 3 * density;
             c.drawRect(t, t, w - t, h - t, frame);         // white full-screen border
-            float len = 60 * density;
-            bracket.setStrokeWidth(8 * density);
-            // colour-coded right-angle brackets whose vertex sits EXACTLY on each
-            // screen corner — these are the points to tap during calibration.
-            corner(c, cornerColors[0], t, t, +1, +1, len);              // 1 TL red
-            corner(c, cornerColors[1], w - t, t, -1, +1, len);          // 2 TR green
-            corner(c, cornerColors[2], w - t, h - t, -1, -1, len);      // 3 BR blue
-            corner(c, cornerColors[3], t, h - t, +1, -1, len);          // 4 BL yellow
-            float o = 26 * density;
-            c.drawText("1", t + o, t + o + 14 * density, label);
-            c.drawText("2", w - t - o - 14 * density, t + o + 14 * density, label);
-            c.drawText("3", w - t - o - 14 * density, h - t - o, label);
-            c.drawText("4", t + o, h - t - o, label);
+            float cell = 22 * density;
+            // 2x2 black/white checkerboards whose OUTER corner sits EXACTLY on each
+            // screen corner — that vertex is the point to tap during calibration.
+            checker(c, t, t, +1, +1, cell);                // 1 TL
+            checker(c, w - t, t, -1, +1, cell);            // 2 TR
+            checker(c, w - t, h - t, -1, -1, cell);        // 3 BR
+            checker(c, t, h - t, +1, -1, cell);            // 4 BL
+            float m = 2 * cell + 8 * density;              // place numbers just inboard of the markers
+            c.drawText("1", t + m, t + m + 14 * density, label);
+            c.drawText("2", w - t - m - 14 * density, t + m + 14 * density, label);
+            c.drawText("3", w - t - m - 14 * density, h - t - m, label);
+            c.drawText("4", t + m, h - t - m, label);
         }
 
-        private void corner(Canvas c, int col, float x, float y, int dx, int dy, float len) {
-            bracket.setColor(col);
-            c.drawLine(x, y, x + dx * len, y, bracket);
-            c.drawLine(x, y, x, y + dy * len, bracket);
+        // 2x2 checkerboard with its outer corner at (x,y), growing inward along
+        // (dx,dy). A white backing + white outline keep the two black cells
+        // visible against the black screen (otherwise they'd vanish into it).
+        private void checker(Canvas c, float x, float y, int dx, int dy, float cell) {
+            float xo = x + dx * 2 * cell, yo = y + dy * 2 * cell;
+            float l = Math.min(x, xo), tp = Math.min(y, yo), rr = Math.max(x, xo), bb = Math.max(y, yo);
+            checkP.setStyle(Paint.Style.FILL);
+            checkP.setColor(Color.WHITE);
+            c.drawRect(l, tp, rr, bb, checkP);
+            checkP.setColor(Color.BLACK);
+            for (int r = 0; r < 2; r++) {
+                for (int col = 0; col < 2; col++) {
+                    if ((r + col) % 2 == 0) continue;      // white cells = backing (corner cell stays white)
+                    float x0 = x + dx * cell * col, x1 = x0 + dx * cell;
+                    float y0 = y + dy * cell * r,   y1 = y0 + dy * cell;
+                    c.drawRect(Math.min(x0, x1), Math.min(y0, y1),
+                               Math.max(x0, x1), Math.max(y0, y1), checkP);
+                }
+            }
+            // white outline so black cells meeting the tile edge stay delineated
+            float sw = 2 * density;
+            checkP.setStyle(Paint.Style.STROKE);
+            checkP.setStrokeWidth(sw);
+            checkP.setColor(Color.WHITE);
+            c.drawRect(l + sw / 2, tp + sw / 2, rr - sw / 2, bb - sw / 2, checkP);
         }
 
         // local test toggle via air-mouse / USB mouse tap

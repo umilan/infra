@@ -580,6 +580,25 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         box.addView(dialogButton("Check for update",
             new Runnable() { public void run() { dlg[0].dismiss(); checkForUpdates(true); } }));
 
+        // Reference image <-> drawing opacity (crossfade). Centre = both fully
+        // visible; drag toward Image to fade the drawing, toward Drawing to fade
+        // the reference photo.
+        TextView blendLabel = new TextView(this);
+        blendLabel.setText("Opacity:  Image \u25C0\u2015\u25B6 Drawing");
+        blendLabel.setTextColor(0xFFAAAAAA);
+        blendLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        blendLabel.setPadding(0, dp(14), 0, 0);
+        box.addView(blendLabel);
+        android.widget.SeekBar blend = new android.widget.SeekBar(this);
+        blend.setMax(100);
+        blend.setProgress(Math.round(pad.imgBlend * 100));
+        blend.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(android.widget.SeekBar sb, int v, boolean fromUser) { pad.setImageBlend(v / 100f); }
+            public void onStartTrackingTouch(android.widget.SeekBar sb) {}
+            public void onStopTrackingTouch(android.widget.SeekBar sb) {}
+        });
+        box.addView(blend);
+
         // Status + web URL (moved here from the sidebar)
         TextView info = new TextView(this);
         String webLine = (web != null) ? ("Web: " + web.url()) : "Web receiver: off";
@@ -712,6 +731,10 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private float[] cornersNorm;
         private final Matrix warp = new Matrix();
         private boolean haveCal;
+        // Crossfade between the reference image and the drawn content.
+        // 0 = image emphasised (drawing fades), 1 = drawing emphasised (image fades),
+        // 0.5 = both fully opaque.
+        float imgBlend = 0.5f;
 
         private int gesture;                 // 0 none, 1 create, 2 move, 3 resize, 4 pen, 5 erase, 6 line endpoint
         private int dragEnd;                  // which line endpoint is being dragged (gesture 6): 0 or 1
@@ -770,6 +793,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         void clearAll() { scene.clear(); setSel(-1); commit(); invalidate(); }
 
         void setCalibration(Bitmap b, float[] corners) { photo = b; cornersNorm = corners; rebuildWarp(); invalidate(); }
+        void setImageBlend(float b) { imgBlend = b < 0 ? 0 : (b > 1 ? 1 : b); invalidate(); }
         void clearCalibration() { photo = null; cornersNorm = null; haveCal = false; invalidate(); statusView.setText("Calibration cleared."); }
 
         private void rebuildWarp() {
@@ -831,8 +855,15 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             int vs = c.save();
             c.translate(panX, panY); c.scale(zoom, zoom);
             c.drawRect(area, bg);
-            if (haveCal && photo != null) { int save = c.save(); c.clipRect(area); c.drawBitmap(photo, warp, img); c.restoreToCount(save); }
+            if (haveCal && photo != null) {
+                img.setAlpha(Math.round(255 * Math.min(1f, 2f * (1f - imgBlend))));  // image fades toward the drawing end
+                int save = c.save(); c.clipRect(area); c.drawBitmap(photo, warp, img); c.restoreToCount(save);
+                img.setAlpha(255);
+            }
+            int drawAlpha = Math.round(255 * Math.min(1f, 2f * imgBlend));            // drawing fades toward the image end
+            int sceneLayer = (drawAlpha < 255) ? c.saveLayerAlpha(area, drawAlpha) : -1;
             for (Shape s : scene) s.draw(c, area.left, area.top, area.width(), area.height(), density, sp, fp);
+            if (sceneLayer >= 0) c.restoreToCount(sceneLayer);
             if (gesture == 4 && penPts.size() >= 2) drawLivePen(c);   // in-progress freehand
             c.drawRect(area, framePaint);
             if (showFrame) drawCorners(c);

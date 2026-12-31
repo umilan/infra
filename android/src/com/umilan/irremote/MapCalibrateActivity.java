@@ -60,8 +60,8 @@ public class MapCalibrateActivity extends Activity {
         root.setBackgroundColor(0xFF000000);
 
         TextView hint = new TextView(this);
-        hint.setText("Drag each coloured handle onto its projected corner: "
-                + "1 red = top-left, 2 green = top-right, 3 blue = bottom-right, 4 yellow = bottom-left.");
+        hint.setText("Drag each numbered handle onto the matching corner marker on the projection: "
+                + "1 top-left, 2 top-right, 3 bottom-right, 4 bottom-left.");
         hint.setTextColor(0xFFECECEC);
         hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         int p = dp(8);
