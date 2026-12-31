@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>IR Remote — launcher v1.20</title>
+<title>IR Remote — launcher v1.21</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-font-smoothing: antialiased; }
   html, body { width: 360px; height: 640px; overflow: hidden;
@@ -10,10 +10,13 @@
   .screen { width: 360px; height: 640px; background: #121212; padding: 14px 16px 12px; }
 
   .header { display: flex; align-items: center; }
-  .h-title { color: #fff; font-size: 24px; font-weight: 700; flex: 1; }
-  .badge { color: #E53935; font-size: 11px; padding-right: 4px; }
-  .verchip { background: #2E2E2E; color: #FF5252; border-radius: 8px;
-    padding: 5px 10px; font-size: 13px; margin-right: 8px; }
+  .h-title { color: #fff; font-size: 24px; font-weight: 700; padding-right: 10px; }
+  /* version chip sits beside the app name; height matches the info button; badge in its corner */
+  .verchip { position: relative; height: 36px; padding: 0 10px; border-radius: 8px;
+    background: #2E2E2E; color: #FF5252; font-size: 13px;
+    display: flex; align-items: center; justify-content: center; }
+  .verchip .dot { position: absolute; top: 3px; right: 3px; color: #FF5252; font-size: 10px; line-height: 1; }
+  .spacer { flex: 1; }
   .info { width: 40px; height: 36px; background: #2E2E2E; color: #ECECEC; border-radius: 8px;
     display: flex; align-items: center; justify-content: center; font-size: 16px; }
 
@@ -44,8 +47,8 @@
 <div class="screen">
   <div class="header">
     <div class="h-title">IR Remote</div>
-    <div class="badge">●</div>
-    <div class="verchip">v1.20</div>
+    <div class="verchip">v1.21<span class="dot">●</span></div>
+    <div class="spacer"></div>
     <div class="info">ⓘ</div>
   </div>
 
@@ -67,9 +70,8 @@
     <div class="chip">Scan codes</div>
   </div>
 
-  <div class="foot">
-    <div class="s">IR emitter: present</div>
-  </div>
+  <!-- IR emitter present → no status line is shown -->
+
 </div>
 </body>
 </html>

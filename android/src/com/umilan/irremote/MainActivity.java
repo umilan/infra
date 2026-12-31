@@ -15,6 +15,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -42,7 +43,10 @@ public class MainActivity extends Activity {
 
     private ConsumerIrManager ir;
     private TextView statusLine, ver, badge;
+    private FrameLayout verChip;
     private Updater.Info pendingUpdate;
+    private final java.util.List<Button> irButtons = new ArrayList<>();
+    private View irToolsHeader;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -55,7 +59,7 @@ public class MainActivity extends Activity {
         int pad = dp(16);
         root.setPadding(pad, dp(14), pad, dp(12));
 
-        // ---- header: title + clickable version (red badge when an update waits) + IR info ----
+        // ---- header: title + clickable version chip (badge inside it) + IR info ----
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -64,7 +68,8 @@ public class MainActivity extends Activity {
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        title.setPadding(0, 0, dp(10), 0);
+        header.addView(title);
 
         final View.OnClickListener versionTap = new View.OnClickListener() {
             public void onClick(View v) {
@@ -72,26 +77,33 @@ public class MainActivity extends Activity {
                 else checkForUpdates(true);
             }
         };
-        badge = new TextView(this);
-        badge.setText("\u25CF");           // red dot, shown only when an update is available
-        badge.setTextColor(0xFFE53935);
-        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        badge.setPadding(0, 0, dp(4), 0);
-        badge.setVisibility(View.GONE);
-        badge.setOnClickListener(versionTap);
-        header.addView(badge);
-
+        // version chip sits right beside the app name; no background when idle,
+        // with a red dot badge tucked into its top-right corner when an update waits
+        verChip = new FrameLayout(this);
+        verChip.setOnClickListener(versionTap);
         ver = new TextView(this);
         ver.setText("v" + appVersion());
-        ver.setTextColor(FG);
+        ver.setTextColor(MUTED);
         ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        ver.setBackground(roundedBg(CARD));
-        ver.setPadding(dp(10), dp(5), dp(10), dp(5));
-        ver.setOnClickListener(versionTap);
-        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        vlp.rightMargin = dp(8);
-        header.addView(ver, vlp);
+        ver.setGravity(Gravity.CENTER);
+        ver.setPadding(dp(10), 0, dp(10), 0);
+        FrameLayout.LayoutParams vlp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        verChip.addView(ver, vlp);
+        badge = new TextView(this);
+        badge.setText("\u25CF");
+        badge.setTextColor(0xFFFF5252);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+        badge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        blp.gravity = Gravity.TOP | Gravity.END;
+        blp.topMargin = dp(3); blp.rightMargin = dp(2);
+        verChip.addView(badge, blp);
+        header.addView(verChip, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(36)));
+
+        header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f)); // spacer
         header.addView(infoIcon(new Runnable() { public void run() { showIrInfo(); } }));
         root.addView(header);
 
@@ -115,7 +127,8 @@ public class MainActivity extends Activity {
         }));
 
         // ---- IR tools (secondary) ----
-        root.addView(sectionHeader("IR tools", new Runnable() { public void run() { showIrToolsInfo(); } }));
+        irToolsHeader = sectionHeader("IR tools", new Runnable() { public void run() { showIrToolsInfo(); } });
+        root.addView(irToolsHeader);
 
         LinearLayout irRow = new LinearLayout(this);
         irRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -140,7 +153,19 @@ public class MainActivity extends Activity {
 
         setContentView(root);
 
-        statusLine.setText(irSummary());
+        // IR emitter: say nothing when it's present; only warn (and disable the
+        // IR tools) when it's missing.
+        boolean hasIr = ir != null && ir.hasIrEmitter();
+        if (hasIr) {
+            statusLine.setVisibility(View.GONE);
+        } else {
+            statusLine.setText("No IR emitter on this device \u2014 IR tools unavailable.");
+            statusLine.setTextColor(0xFFFF8A80);
+            statusLine.setVisibility(View.VISIBLE);
+            irToolsHeader.setAlpha(0.4f);
+            for (Button b : irButtons) { b.setEnabled(false); b.setAlpha(0.4f); }
+        }
+
         checkForUpdates(false); // silent auto-check
     }
 
@@ -204,12 +229,14 @@ public class MainActivity extends Activity {
                             if (info.newer) {
                                 pendingUpdate = info;
                                 badge.setVisibility(View.VISIBLE);
-                                ver.setTextColor(0xFFFF5252);   // tint the version chip when an update waits
+                                ver.setTextColor(0xFFFF5252);
+                                verChip.setBackground(roundedBg(CARD));   // bg only when an update waits
                                 if (manual) showUpdateDialog(info);
                             } else {
                                 pendingUpdate = null;
                                 badge.setVisibility(View.GONE);
-                                ver.setTextColor(FG);
+                                ver.setTextColor(MUTED);
+                                verChip.setBackground(null);              // idle: no background
                                 if (manual) toast("Up to date (v" + appVersion() + ")");
                             }
                         }
@@ -458,6 +485,7 @@ public class MainActivity extends Activity {
         lp.setMargins(row.getChildCount() == 0 ? 0 : dp(6), dp(6), 0, 0);
         b.setLayoutParams(lp);
         row.addView(b);
+        irButtons.add(b);
     }
 
     private GradientDrawable roundedBg(int color) {
