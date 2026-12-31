@@ -61,6 +61,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private boolean connected;
     private int strokeIdx = 1, fillIdx = 3;
     private boolean fillOn = true;
+    private boolean syncingFill;   // guards the Fill checkbox while code toggles it
     private int widthIdx = 3;
     private float strokeDp = WIDTHS[3];
     private int tool = PEN;
@@ -410,7 +411,17 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         if (web != null) web.setSnapshot(new String[]{ "FRAME " + (frameOn ? "1" : "0"), Shape.encodeScene(pad.scene) });
     }
 
-    private void setTool(int t) { tool = t; highlightTool(); }
+    private void setTool(int t) {
+        boolean enteringPen = (t == PEN && tool != PEN);
+        tool = t;
+        // Freehand draw doesn't fill by default — turn Fill off when picking Pen.
+        // (Re-enable Fill to auto-close & fill a circular stroke.)
+        if (enteringPen && fillOn && fillCheck != null) {
+            syncingFill = true; fillCheck.setChecked(false); syncingFill = false;
+            fillOn = false;
+        }
+        highlightTool();
+    }
 
     /** Fit only makes sense once the user has zoomed in; grey it out otherwise. */
     void updateFitEnabled() {
@@ -567,7 +578,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         fillCheck.setChecked(fillOn);
         fillCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton bv, boolean on) {
-                fillOn = on; pad.applyFillToSelection();
+                fillOn = on; if (!syncingFill) pad.applyFillToSelection();
             }
         });
         row.addView(fillCheck);
@@ -636,7 +647,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private final Matrix warp = new Matrix();
         private boolean haveCal;
 
-        private int gesture;                 // 0 none, 1 create, 2 move, 3 resize, 4 pen
+        private int gesture;                 // 0 none, 1 create, 2 move, 3 resize, 4 pen, 5 erase, 6 line endpoint
+        private int dragEnd;                  // which line endpoint is being dragged (gesture 6): 0 or 1
         private float[] startPts;
         private float sx, sy;
         private float fixX, fixY;
@@ -813,10 +825,20 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         }
 
         private void drawSelection(Shape s, Canvas c) {
+            float r = 8 * density;
+            if (s.type == 'L') {
+                // two round endpoint handles instead of a bounding box
+                float ax = area.left + s.pts[0] * area.width(), ay = area.top + s.pts[1] * area.height();
+                float bx = area.left + s.pts[2] * area.width(), by = area.top + s.pts[3] * area.height();
+                c.drawLine(ax, ay, bx, by, selPaint);
+                c.drawCircle(ax, ay, r, handlePaint);
+                c.drawCircle(bx, by, r, handlePaint);
+                return;
+            }
             float x1 = area.left + s.minX() * area.width(), y1 = area.top + s.minY() * area.height();
             float x2 = area.left + s.maxX() * area.width(), y2 = area.top + s.maxY() * area.height();
             c.drawRect(x1, y1, x2, y2, selPaint);
-            float r = 7 * density;
+            r = 7 * density;
             c.drawRect(x1 - r, y1 - r, x1 + r, y1 + r, handlePaint);
             c.drawRect(x2 - r, y1 - r, x2 + r, y1 + r, handlePaint);
             c.drawRect(x2 - r, y2 - r, x2 + r, y2 + r, handlePaint);
@@ -901,8 +923,15 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             if (tool == ERASER) { gesture = 5; eraseAt(nx, ny); return; }
             if (tool == SELECT) {
                 if (sel >= 0 && sel < scene.size()) {
-                    int corner = handleAt(scene.get(sel), px, py);
-                    if (corner >= 0) { beginResize(corner); return; }
+                    Shape s = scene.get(sel);
+                    if (s.type == 'L') {
+                        // a line is edited by its two endpoints, not a bounding box
+                        int end = lineHandleAt(s, px, py);
+                        if (end >= 0) { dragEnd = end; startPts = s.copyPts(); gesture = 6; invalidate(); return; }
+                    } else {
+                        int corner = handleAt(s, px, py);
+                        if (corner >= 0) { beginResize(corner); return; }
+                    }
                 }
                 int hit = hitTest(nx, ny);
                 setSel(hit);
@@ -936,15 +965,29 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     scene.get(sel).remapFrom(startPts, bMinX, bMinY, bMaxX, bMaxY, x0, y0, x1, y1);
                     sendSceneThrottled(); invalidate(); return;
                 }
+                case 6: {   // drag one endpoint of a line freely
+                    Shape s = scene.get(sel);
+                    s.pts[dragEnd * 2] = nx; s.pts[dragEnd * 2 + 1] = ny;
+                    sendSceneThrottled(); invalidate(); return;
+                }
             }
         }
 
         private void up() {
             if (gesture == 4) {
-                float[] p = new float[penPts.size() < 4 ? 4 : penPts.size()];
-                for (int i = 0; i < penPts.size(); i++) p[i] = penPts.get(i);
-                if (penPts.size() < 4) { p[0] = penPts.get(0); p[1] = penPts.get(1); p[2] = p[0] + 0.001f; p[3] = p[1]; }
-                Shape ps = new Shape('P', currentColor(), false, 0, strokeDp, p);
+                int n = penPts.size();
+                float[] p0 = new float[n < 4 ? 4 : n];
+                for (int i = 0; i < n; i++) p0[i] = penPts.get(i);
+                if (n < 4) { p0[0] = penPts.get(0); p0[1] = penPts.get(1); p0[2] = p0[0] + 0.001f; p0[3] = p0[1]; }
+                // Fill on + a roughly circular/closed stroke → close the loop and fill it.
+                boolean fillLoop = fillOn && n >= 12 && isClosedLoop(p0);
+                float[] p = p0;
+                if (fillLoop) {
+                    p = new float[p0.length + 2];
+                    System.arraycopy(p0, 0, p, 0, p0.length);
+                    p[p0.length] = p0[0]; p[p0.length + 1] = p0[1];   // snap end back to start
+                }
+                Shape ps = new Shape('P', currentColor(), fillLoop, currentFill(), strokeDp, p);
                 if (penPressure && penWid.size() >= 2) {
                     float[] wv = new float[p.length / 2];
                     for (int i = 0; i < wv.length; i++) wv[i] = penWid.get(Math.min(i, penWid.size() - 1));
@@ -959,7 +1002,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 Shape s = scene.get(sel);
                 if (Math.abs(s.pts[2] - s.pts[0]) < 0.01f && Math.abs(s.pts[3] - s.pts[1]) < 0.01f) { scene.remove(sel); setSel(-1); }
                 commit();
-            } else if (gesture == 2 || gesture == 3) {
+            } else if (gesture == 2 || gesture == 3 || gesture == 6) {
                 commit();
             }
             gesture = 0; startPts = null; invalidate();
@@ -975,6 +1018,29 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 default: fixX = bMaxX; fixY = bMinY; break;
             }
             startPts = s.copyPts(); gesture = 3;
+        }
+
+        /** Hit-test a line's two endpoint handles; returns 0, 1, or -1. */
+        private int lineHandleAt(Shape s, float px, float py) {
+            float ax = area.left + s.pts[0] * area.width(), ay = area.top + s.pts[1] * area.height();
+            float bx = area.left + s.pts[2] * area.width(), by = area.top + s.pts[3] * area.height();
+            float r = 22 * density / zoom;
+            if (Math.abs(px - ax) < r && Math.abs(py - ay) < r) return 0;
+            if (Math.abs(px - bx) < r && Math.abs(py - by) < r) return 1;
+            return -1;
+        }
+
+        /** True when a freehand stroke's ends meet, i.e. it forms a closed loop. */
+        private boolean isClosedLoop(float[] p) {
+            float minx = p[0], maxx = p[0], miny = p[1], maxy = p[1];
+            for (int i = 0; i < p.length; i += 2) {
+                minx = Math.min(minx, p[i]);     maxx = Math.max(maxx, p[i]);
+                miny = Math.min(miny, p[i + 1]); maxy = Math.max(maxy, p[i + 1]);
+            }
+            float diag = (float) Math.hypot(maxx - minx, maxy - miny);
+            if (diag < 0.05f) return false;      // too small to be a deliberate loop
+            float gap = (float) Math.hypot(p[0] - p[p.length - 2], p[1] - p[p.length - 1]);
+            return gap <= 0.28f * diag;
         }
 
         private int handleAt(Shape s, float px, float py) {
@@ -1071,17 +1137,17 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         return b;
     }
 
-    /** Stroke-width stepper button rendered with a Lucide +/- icon. */
+    /** Stroke-width stepper button: a square the size of a colour swatch, with a +/- icon. */
     private Button stepIcon(String[] icon, final Runnable r) {
         Button b = new Button(this);
         b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
         b.setPadding(0, 0, 0, 0);
         b.setGravity(Gravity.CENTER);
         b.setBackground(roundedBg(BTN_BG));
-        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(16), BTN_FG, icon), null, null, null);
         b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(34));
-        lp.setMargins(dp(2), 0, dp(2), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));   // swatch-sized square
+        lp.setMargins(dp(3), 0, dp(3), 0);
         b.setLayoutParams(lp);
         return b;
     }

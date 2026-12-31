@@ -81,8 +81,19 @@ public class Shape {
         sp.setStrokeWidth(Math.max(1f, wDp * density));
         switch (type) {
             case 'P': {
-                if (!doStroke) break;
                 int np = pts.length / 2;
+                if (hasFill && np >= 3) {
+                    // closed freehand loop: fill the enclosed area
+                    Path fillPath = new Path();
+                    for (int i = 0; i + 1 < pts.length; i += 2) {
+                        float x = ox + pts[i] * w, y = oy + pts[i + 1] * h;
+                        if (i == 0) fillPath.moveTo(x, y); else fillPath.lineTo(x, y);
+                    }
+                    fillPath.close();
+                    fp.setColor(fill);
+                    c.drawPath(fillPath, fp);
+                }
+                if (!doStroke) break;
                 if (widths != null && widths.length >= np && np >= 2) {
                     // variable width: stroke each segment with the mean of its endpoint widths
                     for (int i = 0; i + 3 < pts.length; i += 2) {
