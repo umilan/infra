@@ -96,6 +96,7 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
     }
 
     @Override public void onLine(String line) {
+        if (line.startsWith("SCENE")) { board.setScene(Shape.decodeScene(line)); return; }
         String[] t = line.split(" ");
         if (t.length == 0) return;
         try {
@@ -122,13 +123,15 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
     }
 
     private static class Board extends View {
-        private final ArrayList<Stroke> strokes = new ArrayList<>();
+        private final ArrayList<Stroke> strokes = new ArrayList<>();   // live (in-progress) pen overlay
+        private final ArrayList<Shape> scene = new ArrayList<>();       // committed objects (z-ordered)
         private Stroke current;
         private boolean frameOn;
         private String status = "";
         private final float density;
 
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint frame = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint bracket = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -144,6 +147,7 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             stroke.setStyle(Paint.Style.STROKE);
             stroke.setStrokeCap(Paint.Cap.ROUND);
             stroke.setStrokeJoin(Paint.Join.ROUND);
+            fillP.setStyle(Paint.Style.FILL);
             frame.setStyle(Paint.Style.STROKE);
             frame.setColor(Color.WHITE);
             frame.setStrokeWidth(3 * density);
@@ -159,7 +163,11 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         void setStatus(String s) { status = s; invalidate(); }
         void setFrame(boolean on) { frameOn = on; invalidate(); }
 
-        void clear() { strokes.clear(); current = null; invalidate(); }
+        void setScene(java.util.List<Shape> shapes) {
+            scene.clear(); scene.addAll(shapes); invalidate();
+        }
+
+        void clear() { strokes.clear(); scene.clear(); current = null; invalidate(); }
 
         void begin(int color, float wDp, float nx, float ny) {
             current = new Stroke();
@@ -178,10 +186,14 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             }
         }
 
-        void end() { current = null; }
+        // committed pen stroke now arrives via SCENE, so drop the live overlay
+        void end() { strokes.clear(); current = null; invalidate(); }
 
         @Override protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            for (Shape sh : scene) sh.draw(c, 0, 0, w, h, density, stroke, fillP);
             for (Stroke s : strokes) {
+                stroke.setStyle(Paint.Style.STROKE);
                 stroke.setColor(s.color);
                 stroke.setStrokeWidth(s.wPx);
                 c.drawPath(s.path, stroke);
