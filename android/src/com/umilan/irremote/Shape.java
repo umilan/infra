@@ -75,11 +75,13 @@ public class Shape {
     // ---- draw -------------------------------------------------------------
 
     public void draw(Canvas c, float ox, float oy, float w, float h, float density, Paint sp, Paint fp) {
+        boolean doStroke = wDp > 0.001f;   // width 0 = no outline (fill only, for R/O)
         sp.setStyle(Paint.Style.STROKE);
         sp.setColor(stroke);
         sp.setStrokeWidth(Math.max(1f, wDp * density));
         switch (type) {
             case 'P': {
+                if (!doStroke) break;
                 int np = pts.length / 2;
                 if (widths != null && widths.length >= np && np >= 2) {
                     // variable width: stroke each segment with the mean of its endpoint widths
@@ -101,13 +103,13 @@ public class Shape {
                 break;
             }
             case 'L':
-                c.drawLine(ox + pts[0] * w, oy + pts[1] * h, ox + pts[2] * w, oy + pts[3] * h, sp);
+                if (doStroke) c.drawLine(ox + pts[0] * w, oy + pts[1] * h, ox + pts[2] * w, oy + pts[3] * h, sp);
                 break;
             case 'R': {
                 float x1 = ox + Math.min(pts[0], pts[2]) * w, y1 = oy + Math.min(pts[1], pts[3]) * h;
                 float x2 = ox + Math.max(pts[0], pts[2]) * w, y2 = oy + Math.max(pts[1], pts[3]) * h;
                 if (hasFill) { fp.setColor(fill); c.drawRect(x1, y1, x2, y2, fp); }
-                c.drawRect(x1, y1, x2, y2, sp);
+                if (doStroke) c.drawRect(x1, y1, x2, y2, sp);
                 break;
             }
             case 'O': {
@@ -115,7 +117,7 @@ public class Shape {
                 float x2 = ox + Math.max(pts[0], pts[2]) * w, y2 = oy + Math.max(pts[1], pts[3]) * h;
                 RectF r = new RectF(x1, y1, x2, y2);
                 if (hasFill) { fp.setColor(fill); c.drawOval(r, fp); }
-                c.drawOval(r, sp);
+                if (doStroke) c.drawOval(r, sp);
                 break;
             }
         }

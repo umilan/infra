@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>Mapping Controller — v1.15</title>
+<title>Mapping Controller — v1.17</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-font-smoothing: antialiased; }
   html, body { width: 640px; height: 360px; overflow: hidden;
@@ -43,7 +43,12 @@
     background: #1565C0; color: #fff; font-size: 13px; text-align: center; line-height: 16px; }
   .stepbtn { width: 40px; height: 34px; background: #2E2E2E; color: #ECECEC; border-radius: 8px;
     margin: 0 2px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
-  .wval { color: #ECECEC; font-size: 14px; padding: 0 8px; }
+  .wval { color: #ECECEC; font-size: 14px; padding: 0 6px; min-width: 22px; text-align: center; }
+  .stepbtn .ic { width: 18px; height: 18px; }
+  .actrow { display: flex; padding: 0 6px 3px; }
+  .act { flex: 1; height: 40px; margin: 2px; background: #2E2E2E; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; }
+  .act .ic { width: 18px; height: 18px; }
   .status { color: #9E9E9E; font-size: 10px; padding: 2px 6px 4px 8px; }
 
   .pad { flex: 1; background: #0d0d0d; position: relative; }
@@ -53,6 +58,13 @@
 <body>
 <div class="screen">
   <div class="topbar">
+    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg><span class="lbl">Select</span></div>
+    <div class="tbtn on"><svg class="ic" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg><span class="lbl">Pen</span></div>
+    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M22 2 2 22"/></svg><span class="lbl">Line</span></div>
+    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></svg><span class="lbl">Rect</span></div>
+    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg><span class="lbl">Oval</span></div>
+    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg><span class="lbl">Eraser</span></div>
+    <div class="sep"></div>
     <div class="tbtn on"><svg class="ic" viewBox="0 0 24 24"><path d="M22 3H2v18h20V3z"/><path d="M2 9h20"/><path d="M2 15h20"/><path d="M8 3v18"/><path d="M16 3v18"/></svg><span class="lbl">Frame</span></div>
     <div class="tbtn off"><svg class="ic" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg><span class="lbl">Fit</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg><span class="lbl">Hide UI</span></div>
@@ -65,28 +77,11 @@
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg><span class="lbl">Undo</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg><span class="lbl">Redo</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="M6 6l12 12"/></svg><span class="lbl">Clear</span></div>
-    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/></svg><span class="lbl">Front</span></div>
-    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg><span class="lbl">Back</span></div>
-    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg><span class="lbl">Delete</span></div>
   </div>
 
   <div class="body">
     <div class="side">
       <div class="scroll">
-        <div class="label">Tools</div>
-        <div class="grid">
-          <div class="grow">
-            <div class="tool"><svg class="ic" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg></div>
-            <div class="tool active"><svg class="ic" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg></div>
-            <div class="tool"><svg class="ic" viewBox="0 0 24 24"><path d="M22 2 2 22"/></svg></div>
-            <div class="tool"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></svg></div>
-          </div>
-          <div class="grow">
-            <div class="tool"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg></div>
-            <div class="tool"><svg class="ic" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></div>
-          </div>
-        </div>
-
         <div class="row"><div class="label">Fill</div><div class="chk">✓</div></div>
         <div class="grid">
           <div class="grow">
@@ -100,7 +95,9 @@
         </div>
 
         <div class="row"><div class="label">Stroke</div>
-          <div class="stepbtn">▴</div><div class="wval">4</div><div class="stepbtn">▾</div></div>
+          <div class="stepbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></div>
+          <div class="wval">4</div>
+          <div class="stepbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></svg></div></div>
         <div class="grid">
           <div class="grow">
             <div class="sw" style="background:#fff"></div><div class="sw on" style="background:#ff1744"></div>
@@ -111,6 +108,12 @@
             <div class="sw" style="background:#e040fb"></div><div class="sw" style="background:#ff6d00"></div>
           </div>
         </div>
+      </div>
+      <div class="label">Selection</div>
+      <div class="actrow">
+        <div class="act"><svg class="ic" viewBox="0 0 24 24"><path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/></svg></div>
+        <div class="act"><svg class="ic" viewBox="0 0 24 24"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg></div>
+        <div class="act"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></div>
       </div>
       <div class="status">Not connected — tap Connect.</div>
     </div>

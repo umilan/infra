@@ -54,15 +54,15 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             0xFFFFFFFF, 0xFFFF1744, 0xFF00E676, 0xFF2979FF,
             0xFFFFEA00, 0xFF00E5FF, 0xFFE040FB, 0xFFFF6D00
     };
-    private static final int[] WIDTHS = {1, 2, 4, 6, 10, 16};
+    private static final int[] WIDTHS = {0, 1, 2, 4, 6, 10, 16};
     private static final int BTN_BG = 0xFF2E2E2E, BTN_FG = 0xFFECECEC;
 
     private BtLink link;
     private boolean connected;
     private int strokeIdx = 1, fillIdx = 3;
     private boolean fillOn = true;
-    private int widthIdx = 2;
-    private float strokeDp = WIDTHS[2];
+    private int widthIdx = 3;
+    private float strokeDp = WIDTHS[3];
     private int tool = PEN;
     private boolean penPressure = true;
 
@@ -96,6 +96,14 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(dp(4), dp(2), dp(4), dp(2));
 
+        // tools live in the top bar now (icon + tiny label, stretched to fill)
+        toolBtns[SELECT] = iconBar(topBar, Lucide.POINTER, "Select", new Runnable() { public void run() { setTool(SELECT); } });
+        toolBtns[PEN]    = iconBar(topBar, Lucide.PENCIL,  "Pen",    new Runnable() { public void run() { setTool(PEN); } });
+        toolBtns[LINE]   = iconBar(topBar, Lucide.SLASH,   "Line",   new Runnable() { public void run() { setTool(LINE); } });
+        toolBtns[RECT]   = iconBar(topBar, Lucide.SQUARE,  "Rect",   new Runnable() { public void run() { setTool(RECT); } });
+        toolBtns[OVAL]   = iconBar(topBar, Lucide.CIRCLE,  "Oval",   new Runnable() { public void run() { setTool(OVAL); } });
+        toolBtns[ERASER] = iconBar(topBar, Lucide.ERASER,  "Eraser", new Runnable() { public void run() { setTool(ERASER); } });
+        barSep(topBar);
         frameBtn = iconBar(topBar, Lucide.FRAME, "Frame", new Runnable() { public void run() { toggleFrame(); } });
         fitBtn = iconBar(topBar, Lucide.MINIMIZE, "Fit", new Runnable() { public void run() { pad.resetView(); } });
         iconBar(topBar, Lucide.FULLSCREEN, "Hide UI", new Runnable() { public void run() { toggleHideUi(); } });
@@ -112,11 +120,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         iconBar(topBar, Lucide.X, "Clear", new Runnable() { public void run() { doClear(); } })
             .setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) { pad.clearAll(); wire("CLR"); toast("Cleared"); return true; } });
-        iconBar(topBar, Lucide.ARROW_UP, "Front", new Runnable() { public void run() { pad.bringSelFront(); } });
-        iconBar(topBar, Lucide.ARROW_DOWN, "Back", new Runnable() { public void run() { pad.sendSelBack(); } });
-        iconBar(topBar, Lucide.TRASH, "Delete", new Runnable() { public void run() { pad.deleteSelected(); } });
 
-        // ---- left sidebar: responsive & scroll-free (Tools / Fill / Stroke) ----
+        // ---- left sidebar: responsive & scroll-free (Fill / Stroke + selection actions) ----
         // Grids flex to share the remaining height; cells are weighted so they
         // grow and shrink with the sidebar width when the divider is dragged.
         sidebar = new LinearLayout(this);
@@ -124,23 +129,21 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         sidebar.setBackgroundColor(0xFF161616);
         sidebar.setPadding(0, dp(2), 0, dp(3));
 
-        sectionLabel(sidebar, "Tools");
-        final int[] toolIds = { SELECT, PEN, LINE, RECT, OVAL, ERASER };
-        final String[][] toolIcons = { Lucide.POINTER, Lucide.PENCIL, Lucide.SLASH, Lucide.SQUARE, Lucide.CIRCLE, Lucide.ERASER };
-        final String[] toolNames = { "Select", "Pen", "Line", "Rect", "Oval", "Eraser" };
-        LinearLayout tgrid = flexCol(sidebar, 2f);
-        LinearLayout trow = null;
-        for (int i = 0; i < 8; i++) {   // pad to 8 → both rows keep 4 equal columns
-            if (i % 4 == 0) trow = flexRow(tgrid);
-            if (i < toolIds.length) toolBtns[toolIds[i]] = iconToolCell(trow, toolIcons[i], toolNames[i], toolIds[i]);
-            else flexSpacer(trow);
-        }
-
         fillHeader(sidebar);
         swatchFlex(sidebar, fillSw, true, 2f);
 
         strokeHeader(sidebar);
         swatchFlex(sidebar, strokeSw, false, 2f);
+
+        // selection actions pinned at the bottom of the sidebar
+        sectionLabel(sidebar, "Selection");
+        LinearLayout actRow = new LinearLayout(this);
+        actRow.setOrientation(LinearLayout.HORIZONTAL);
+        actRow.setPadding(dp(6), 0, dp(6), dp(3));
+        actionCell(actRow, Lucide.ARROW_UP,   "Front",  new Runnable() { public void run() { pad.bringSelFront(); } });
+        actionCell(actRow, Lucide.ARROW_DOWN, "Back",   new Runnable() { public void run() { pad.sendSelBack(); } });
+        actionCell(actRow, Lucide.TRASH,      "Delete", new Runnable() { public void run() { pad.deleteSelected(); } });
+        sidebar.addView(actRow);
 
         statusView = new TextView(this);
         statusView.setText("Not connected \u2014 tap Connect.");
@@ -181,18 +184,21 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         root.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // floating restore button, visible only while the UI is hidden
+        // Hidden-UI menu button: transparent square, white icon only, top-left corner.
         restoreBtn = new Button(this);
-        restoreBtn.setText("\u2630");
-        restoreBtn.setAllCaps(false);
-        restoreBtn.setBackground(roundedBg(BTN_BG));
-        restoreBtn.setTextColor(BTN_FG);
+        restoreBtn.setBackground(null);
+        restoreBtn.setMinWidth(0); restoreBtn.setMinimumWidth(0);
+        restoreBtn.setMinHeight(0); restoreBtn.setMinimumHeight(0);
+        restoreBtn.setPadding(0, 0, 0, 0);
+        restoreBtn.setGravity(Gravity.CENTER);
+        restoreBtn.setCompoundDrawablesWithIntrinsicBounds(
+                new Lucide.IconDrawable(dp(24), 0xFFFFFFFF, Lucide.MENU), null, null, null);
         restoreBtn.setVisibility(View.GONE);
         restoreBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleHideUi(); } });
-        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(40), dp(40));
         rlp.gravity = Gravity.TOP | Gravity.START;
-        rlp.setMargins(dp(8), dp(8), 0, 0);
+        rlp.setMargins(dp(4), dp(4), 0, 0);
         restoreBtn.setLayoutParams(rlp);
 
         FrameLayout frame = new FrameLayout(this);
@@ -578,14 +584,16 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         tv.setTextColor(0xFF8A8A8A);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button up = stepBtn("\u25B4", new Runnable() { public void run() { stepWidth(+1); } });
+        Button minus = stepIcon(Lucide.MINUS, new Runnable() { public void run() { stepWidth(-1); } });
         widthValue = new TextView(this);
         widthValue.setText(String.valueOf((int) strokeDp));
         widthValue.setTextColor(BTN_FG);
         widthValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        widthValue.setPadding(dp(8), 0, dp(8), 0);
-        Button dn = stepBtn("\u25BE", new Runnable() { public void run() { stepWidth(-1); } });
-        row.addView(up); row.addView(widthValue); row.addView(dn);
+        widthValue.setGravity(Gravity.CENTER);
+        widthValue.setMinWidth(dp(22));
+        widthValue.setPadding(dp(6), 0, dp(6), 0);
+        Button plus = stepIcon(Lucide.PLUS, new Runnable() { public void run() { stepWidth(+1); } });
+        row.addView(minus); row.addView(widthValue); row.addView(plus);
         p.addView(row);
     }
 
@@ -1063,6 +1071,21 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         return b;
     }
 
+    /** Stroke-width stepper button rendered with a Lucide +/- icon. */
+    private Button stepIcon(String[] icon, final Runnable r) {
+        Button b = new Button(this);
+        b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setPadding(0, 0, 0, 0);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(34));
+        lp.setMargins(dp(2), 0, dp(2), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
     private Button actionBtn(LinearLayout row, String text, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(text);
@@ -1157,6 +1180,24 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         b.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) { toast(label); return true; } });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        b.setLayoutParams(lp);
+        row.addView(b);
+        return b;
+    }
+
+    /** A fixed-height selection-action button (Front / Back / Delete) that fills its weighted slot. */
+    private Button actionCell(LinearLayout row, String[] icon, final String label, final Runnable r) {
+        Button b = new Button(this);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setPadding(0, 0, 0, 0);
+        b.setGravity(Gravity.CENTER);
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
+        b.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { toast(label); return true; } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
         lp.setMargins(dp(2), dp(2), dp(2), dp(2));
         b.setLayoutParams(lp);
         row.addView(b);
