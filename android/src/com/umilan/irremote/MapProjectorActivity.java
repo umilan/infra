@@ -90,26 +90,51 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
      *   1-9  show/hide layer n        0  show/hide all layers
      *   F    toggle calibration frame
      *   [ ]  projection opacity down / up
-     *   /    peel layers one-by-one, 1 per second
      *   R    restart / reconnect the Bluetooth link (recover from a freeze)
+     *
+     *   Animation row (endless; press the same key again to stop; any manual key
+     *   above cancels it):
+     *     Q  mute sweep   — one layer muted at a time (/ is an alias)
+     *     W  spotlight    — only one layer visible at a time
+     *     E  peel         — hide top-down, looping
+     *     T  build        — reveal bottom-up, looping
+     *     Y  fade         — breathe the projection opacity
+     *     U  strobe       — flash the whole projection on/off
+     *     I  flash        — flash single layers against black
+     *     O  random mute  — a random layer muted each beat
+     *     P  wave         — a sliding window of visible layers
      */
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_R) { restartLink(); return true; }
+        if (keyCode == KeyEvent.KEYCODE_R) { restartLink(); return true; }   // R stays = restart link
         if (board != null) {
+            // QWERTYUIOP = animation sequences (press same key again to stop).
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_Q: board.startAnim(Board.A_MUTE);   return true; // mute one layer at a time
+                case KeyEvent.KEYCODE_W: board.startAnim(Board.A_REVEAL); return true; // spotlight one layer
+                case KeyEvent.KEYCODE_E: board.startAnim(Board.A_PEEL);   return true; // peel top-down, looping
+                case KeyEvent.KEYCODE_T: board.startAnim(Board.A_BUILD);  return true; // build bottom-up, looping
+                case KeyEvent.KEYCODE_Y: board.startAnim(Board.A_FADE);   return true; // fade / breathe
+                case KeyEvent.KEYCODE_U: board.startAnim(Board.A_STROBE); return true; // strobe whole projection
+                case KeyEvent.KEYCODE_I: board.startAnim(Board.A_FLASH);  return true; // flash single layers
+                case KeyEvent.KEYCODE_O: board.startAnim(Board.A_RANDOM); return true; // random mute
+                case KeyEvent.KEYCODE_P: board.startAnim(Board.A_WAVE);   return true; // sliding window
+                case KeyEvent.KEYCODE_SLASH:
+                case KeyEvent.KEYCODE_NUMPAD_DIVIDE: board.startAnim(Board.A_MUTE); return true; // '/' alias = Q
+                default: break;
+            }
+            // Manual controls cancel any running animation first.
             if (keyCode >= KeyEvent.KEYCODE_1 && keyCode <= KeyEvent.KEYCODE_9) {
-                board.toggleLayer(keyCode - KeyEvent.KEYCODE_1); return true;
+                board.cancelAnim(); board.toggleLayer(keyCode - KeyEvent.KEYCODE_1); return true;
             }
             if (keyCode >= KeyEvent.KEYCODE_NUMPAD_1 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9) {
-                board.toggleLayer(keyCode - KeyEvent.KEYCODE_NUMPAD_1); return true;
+                board.cancelAnim(); board.toggleLayer(keyCode - KeyEvent.KEYCODE_NUMPAD_1); return true;
             }
             switch (keyCode) {
                 case KeyEvent.KEYCODE_0:
-                case KeyEvent.KEYCODE_NUMPAD_0:       board.toggleAll(); return true;
-                case KeyEvent.KEYCODE_F:              board.toggleFrameKey(); return true;
-                case KeyEvent.KEYCODE_LEFT_BRACKET:   board.stepAlpha(-26); return true;
-                case KeyEvent.KEYCODE_RIGHT_BRACKET:  board.stepAlpha(+26); return true;
-                case KeyEvent.KEYCODE_SLASH:
-                case KeyEvent.KEYCODE_NUMPAD_DIVIDE:  board.toggleAnim(); return true;
+                case KeyEvent.KEYCODE_NUMPAD_0:       board.cancelAnim(); board.toggleAll(); return true;
+                case KeyEvent.KEYCODE_F:              board.cancelAnim(); board.toggleFrameKey(); return true;
+                case KeyEvent.KEYCODE_LEFT_BRACKET:   board.cancelAnim(); board.stepAlpha(-26); return true;
+                case KeyEvent.KEYCODE_RIGHT_BRACKET:  board.cancelAnim(); board.stepAlpha(+26); return true;
                 default: break;
             }
         }
@@ -199,8 +224,14 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         // keyboard-driven state (projector remote / USB keyboard)
         private final java.util.HashSet<Integer> hidden = new java.util.HashSet<>(); // hidden layer indices (0-based)
         private int projAlpha = 255;          // [ and ] adjust overall projection opacity
-        private Runnable layerAnim;           // '/' runs a 1-layer-per-second peel
+
+        // --- animation engine (QWERTYUIOP performance row) ---
+        static final int A_NONE = 0, A_MUTE = 1, A_REVEAL = 2, A_PEEL = 3, A_BUILD = 4,
+                         A_FADE = 5, A_STROBE = 6, A_FLASH = 7, A_RANDOM = 8, A_WAVE = 9;
+        private int animMode = A_NONE;
         private int animStep;
+        private int fadeDir = -1;
+        private Runnable animTick;
 
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -304,31 +335,129 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             invalidate();
         }
 
-        /** Key / : hide layers one-by-one, one per second, then restore; press again to cancel. */
-        void toggleAnim() {
-            if (layerAnim != null) { stopAnim(); hidden.clear(); setStatus("Peel cancelled"); invalidate(); return; }
-            if (scene.isEmpty()) { setStatus("No layers to peel"); return; }
-            hidden.clear();
-            animStep = 0;
-            layerAnim = new Runnable() {
+        /** Start an endless animation (A_* mode). Pressing the same mode again stops
+         *  it. Each tick fully drives the hidden-layer set and/or projection opacity. */
+        void startAnim(int mode) {
+            if (animMode == mode) { cancelAnim(); return; }   // same key again toggles off
+            stopAnim();
+            if (scene.isEmpty()) { setStatus("No layers to animate"); return; }
+            animMode = mode; animStep = 0; fadeDir = -1;
+            hidden.clear(); projAlpha = 255;
+            setStatus(animName(mode) + " \u25B6");
+            animTick = new Runnable() {
                 @Override public void run() {
-                    if (animStep < scene.size()) {
-                        hidden.add(scene.size() - 1 - animStep);   // peel from the top layer down
-                        animStep++;
-                        setStatus("Peeling layer " + animStep + "/" + scene.size());
-                        invalidate();
-                        postDelayed(this, 1000);
-                    } else {
-                        hidden.clear(); layerAnim = null;
-                        setStatus(""); invalidate();
-                    }
+                    if (animMode == A_NONE) return;
+                    tickAnim();
+                    postDelayed(this, intervalFor(animMode));
                 }
             };
-            postDelayed(layerAnim, 1000);   // full scene shows for 1s, then peel begins
+            post(animTick);
         }
 
+        /** Stop any animation and restore full, steady visibility. */
+        void cancelAnim() {
+            boolean was = animMode != A_NONE;
+            stopAnim();
+            hidden.clear(); projAlpha = 255;
+            if (was) setStatus("");
+            invalidate();
+        }
+
+        /** Halt the ticking without touching the visible state (callers reset it). */
         private void stopAnim() {
-            if (layerAnim != null) { removeCallbacks(layerAnim); layerAnim = null; }
+            if (animTick != null) { removeCallbacks(animTick); animTick = null; }
+            animMode = A_NONE;
+        }
+
+        private long intervalFor(int mode) {
+            switch (mode) {
+                case A_FADE:   return 55;     // smooth breathe
+                case A_STROBE: return 110;    // flash whole projection
+                case A_FLASH:  return 90;     // flash single layers
+                case A_RANDOM: return 350;
+                case A_WAVE:   return 450;
+                default:       return 500;    // mute / reveal / peel / build (2x the old 1s peel)
+            }
+        }
+
+        private String animName(int m) {
+            switch (m) {
+                case A_MUTE:   return "Mute sweep";
+                case A_REVEAL: return "Spotlight";
+                case A_PEEL:   return "Peel";
+                case A_BUILD:  return "Build";
+                case A_FADE:   return "Fade";
+                case A_STROBE: return "Strobe";
+                case A_FLASH:  return "Flash";
+                case A_RANDOM: return "Random mute";
+                case A_WAVE:   return "Wave";
+                default:       return "";
+            }
+        }
+
+        private void tickAnim() {
+            int n = scene.size();
+            if (n <= 0) { cancelAnim(); return; }
+            switch (animMode) {
+                case A_MUTE:                                  // one layer muted at a time, others visible
+                    hidden.clear();
+                    hidden.add(animStep % n);
+                    animStep = (animStep + 1) % n;
+                    break;
+                case A_REVEAL:                                // spotlight: only one layer visible
+                    hidden.clear();
+                    for (int i = 0; i < n; i++) if (i != animStep % n) hidden.add(i);
+                    animStep = (animStep + 1) % n;
+                    break;
+                case A_PEEL: {                                // cumulative hide from the top down, then reset
+                    hidden.clear();
+                    int k = animStep % (n + 1);
+                    for (int i = 0; i < k; i++) hidden.add(n - 1 - i);
+                    animStep = (animStep + 1) % (n + 1);
+                    break;
+                }
+                case A_BUILD: {                               // cumulative reveal from the bottom up
+                    hidden.clear();
+                    int shown = animStep % (n + 1);
+                    for (int i = shown; i < n; i++) hidden.add(i);
+                    animStep = (animStep + 1) % (n + 1);
+                    break;
+                }
+                case A_FADE:                                  // breathe the overall opacity
+                    projAlpha += fadeDir * 22;
+                    if (projAlpha <= 40)  { projAlpha = 40;  fadeDir = 1; }
+                    if (projAlpha >= 255) { projAlpha = 255; fadeDir = -1; }
+                    break;
+                case A_STROBE:                                // flash the whole projection on/off
+                    projAlpha = (projAlpha == 255) ? 0 : 255;
+                    break;
+                case A_FLASH:                                 // flash one layer against black, advancing
+                    hidden.clear();
+                    if ((animStep & 1) == 0) {                // even tick: everything off
+                        for (int i = 0; i < n; i++) hidden.add(i);
+                    } else {                                  // odd tick: one layer on
+                        int on = (animStep / 2) % n;
+                        for (int i = 0; i < n; i++) if (i != on) hidden.add(i);
+                    }
+                    animStep++;
+                    break;
+                case A_RANDOM:                                // a random single layer muted each tick
+                    hidden.clear();
+                    hidden.add((int) (Math.random() * n));
+                    break;
+                case A_WAVE: {                                // sliding window of visible layers
+                    hidden.clear();
+                    int win = Math.max(1, n / 3);
+                    for (int i = 0; i < n; i++) {
+                        int rel = ((i - animStep) % n + n) % n;
+                        if (rel >= win) hidden.add(i);
+                    }
+                    animStep = (animStep + 1) % n;
+                    break;
+                }
+                default: break;
+            }
+            invalidate();
         }
 
         void begin(int color, float wDp, float nx, float ny) {
