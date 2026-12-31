@@ -130,7 +130,7 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
 
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint frame = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bracket = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint statusP = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -147,6 +147,8 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             frame.setStyle(Paint.Style.STROKE);
             frame.setColor(Color.WHITE);
             frame.setStrokeWidth(3 * density);
+            bracket.setStyle(Paint.Style.STROKE);
+            bracket.setStrokeCap(Paint.Cap.BUTT);
             label.setColor(Color.WHITE);
             label.setTextSize(22 * density);
             label.setFakeBoldText(true);
@@ -192,15 +194,27 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
 
         private void drawFrame(Canvas c) {
             int w = getWidth(), h = getHeight();
-            float in = 2 * density;
-            c.drawRect(in, in, w - in, h - in, frame);
-            float r = 16 * density, m = 26 * density;
-            float[][] p = {{m, m}, {w - m, m}, {w - m, h - m}, {m, h - m}};
-            for (int i = 0; i < 4; i++) {
-                dot.setColor(cornerColors[i]);
-                c.drawCircle(p[i][0], p[i][1], r, dot);
-                c.drawText(String.valueOf(i + 1), p[i][0] - 6 * density, p[i][1] + 8 * density, label);
-            }
+            float t = 3 * density;
+            c.drawRect(t, t, w - t, h - t, frame);         // white full-screen border
+            float len = 60 * density;
+            bracket.setStrokeWidth(8 * density);
+            // colour-coded right-angle brackets whose vertex sits EXACTLY on each
+            // screen corner — these are the points to tap during calibration.
+            corner(c, cornerColors[0], t, t, +1, +1, len);              // 1 TL red
+            corner(c, cornerColors[1], w - t, t, -1, +1, len);          // 2 TR green
+            corner(c, cornerColors[2], w - t, h - t, -1, -1, len);      // 3 BR blue
+            corner(c, cornerColors[3], t, h - t, +1, -1, len);          // 4 BL yellow
+            float o = 26 * density;
+            c.drawText("1", t + o, t + o + 14 * density, label);
+            c.drawText("2", w - t - o - 14 * density, t + o + 14 * density, label);
+            c.drawText("3", w - t - o - 14 * density, h - t - o, label);
+            c.drawText("4", t + o, h - t - o, label);
+        }
+
+        private void corner(Canvas c, int col, float x, float y, int dx, int dy, float len) {
+            bracket.setColor(col);
+            c.drawLine(x, y, x + dx * len, y, bracket);
+            c.drawLine(x, y, x, y + dy * len, bracket);
         }
 
         // local test toggle via air-mouse / USB mouse tap
