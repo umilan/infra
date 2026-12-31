@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.umilan.irremote"
-    android:versionCode="7"
-    android:versionName="1.5">
+    android:versionCode="8"
+    android:versionName="1.6">
 
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
 
@@ -66,12 +66,25 @@
             android:screenOrientation="landscape"
             android:configChanges="orientation|screenSize|keyboardHidden" />
 
+        <activity
+            android:name=".MapCalibrateActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+
         <!-- Serves the downloaded update APK to the system installer via a
              content:// URI (file:// is forbidden on API 24+). Minimal in-tree
              provider so no AndroidX dependency is needed. -->
         <provider
             android:name=".ApkProvider"
             android:authorities="com.umilan.irremote.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Writable provider for the projection-mapping calibration photo, so the
+             system camera (ACTION_IMAGE_CAPTURE) can write into our cache. -->
+        <provider
+            android:name=".PhotoProvider"
+            android:authorities="com.umilan.irremote.photoprovider"
             android:exported="false"
             android:grantUriPermissions="true" />
     </application>
