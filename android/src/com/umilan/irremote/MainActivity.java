@@ -41,7 +41,8 @@ public class MainActivity extends Activity {
     private static final int BLUE    = 0xFF1565C0;
 
     private ConsumerIrManager ir;
-    private TextView statusLine;
+    private TextView statusLine, ver, badge;
+    private Updater.Info pendingUpdate;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -54,7 +55,7 @@ public class MainActivity extends Activity {
         int pad = dp(16);
         root.setPadding(pad, dp(14), pad, dp(12));
 
-        // ---- header: title + version + IR info ----
+        // ---- header: title + clickable version (red badge when an update waits) + IR info ----
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -64,24 +65,48 @@ public class MainActivity extends Activity {
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView ver = new TextView(this);
+
+        final View.OnClickListener versionTap = new View.OnClickListener() {
+            public void onClick(View v) {
+                if (pendingUpdate != null) showUpdateDialog(pendingUpdate);
+                else checkForUpdates(true);
+            }
+        };
+        badge = new TextView(this);
+        badge.setText("\u25CF");           // red dot, shown only when an update is available
+        badge.setTextColor(0xFFE53935);
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        badge.setPadding(0, 0, dp(4), 0);
+        badge.setVisibility(View.GONE);
+        badge.setOnClickListener(versionTap);
+        header.addView(badge);
+
+        ver = new TextView(this);
         ver.setText("v" + appVersion());
-        ver.setTextColor(MUTED);
+        ver.setTextColor(FG);
         ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        ver.setPadding(0, 0, dp(8), 0);
-        header.addView(ver);
+        ver.setBackground(roundedBg(CARD));
+        ver.setPadding(dp(10), dp(5), dp(10), dp(5));
+        ver.setOnClickListener(versionTap);
+        LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        vlp.rightMargin = dp(8);
+        header.addView(ver, vlp);
         header.addView(infoIcon(new Runnable() { public void run() { showIrInfo(); } }));
         root.addView(header);
 
         // ---- projection mapping (primary, one-tap) ----
         root.addView(sectionHeader("Projection mapping", new Runnable() { public void run() { showMapInfo(); } }));
 
-        root.addView(primaryButton("\uD83C\uDFA8  Controller \u2014 draw", GREEN, new Runnable() {
+        LinearLayout mapRow = new LinearLayout(this);
+        mapRow.setOrientation(LinearLayout.HORIZONTAL);
+        squareButton(mapRow, "\uD83C\uDFA8", "Controller\ndraw", GREEN, new Runnable() {
             public void run() { startActivity(new Intent(MainActivity.this, MapControllerActivity.class)); }
-        }));
-        root.addView(primaryButton("\uD83D\uDCFD  Projector \u2014 display", BLUE, new Runnable() {
+        });
+        squareButton(mapRow, "\uD83D\uDCFD", "Projector\ndisplay", BLUE, new Runnable() {
             public void run() { startActivity(new Intent(MainActivity.this, MapProjectorActivity.class)); }
-        }));
+        });
+        root.addView(mapRow);
         root.addView(smallButton("\uD83D\uDD17  Pair over Bluetooth\u2026", new Runnable() {
             public void run() {
                 try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
@@ -90,7 +115,7 @@ public class MainActivity extends Activity {
         }));
 
         // ---- IR tools (secondary) ----
-        root.addView(sectionHeader("IR tools", new Runnable() { public void run() { showIrInfo(); } }));
+        root.addView(sectionHeader("IR tools", new Runnable() { public void run() { showIrToolsInfo(); } }));
 
         LinearLayout irRow = new LinearLayout(this);
         irRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -105,25 +130,13 @@ public class MainActivity extends Activity {
         chip(irRow2, "Scan codes", new Runnable() { public void run() { startActivity(new Intent(MainActivity.this, ScannerActivity.class)); } });
         root.addView(irRow2);
 
-        // ---- footer: status + updates ----
-        LinearLayout foot = new LinearLayout(this);
-        foot.setOrientation(LinearLayout.HORIZONTAL);
-        foot.setGravity(Gravity.CENTER_VERTICAL);
-        foot.setPadding(0, dp(14), 0, 0);
+        // ---- footer: IR emitter status (updates now live on the version chip) ----
         statusLine = new TextView(this);
         statusLine.setTextColor(MUTED);
         statusLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         statusLine.setMaxLines(1);
-        foot.addView(statusLine, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button upd = new Button(this);
-        upd.setText("Updates");
-        upd.setAllCaps(false);
-        upd.setTextColor(FG);
-        upd.setBackground(roundedBg(CARD));
-        upd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        upd.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { checkForUpdates(true); } });
-        foot.addView(upd);
-        root.addView(foot);
+        statusLine.setPadding(dp(2), dp(16), 0, 0);
+        root.addView(statusLine);
 
         setContentView(root);
 
@@ -140,6 +153,25 @@ public class MainActivity extends Activity {
                         + "\nTip: IR is invisible. Point ANOTHER phone's camera at the top "
                         + "edge of this phone while sending \u2014 a working emitter flashes "
                         + "purple/white on that camera.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void showIrToolsInfo() {
+        new AlertDialog.Builder(this)
+                .setTitle("IR tools")
+                .setMessage(
+                    "\uD83D\uDD26 Fire \u2014 sends a long (~1 s) modulated IR burst so you can "
+                        + "confirm the emitter works: point another phone's camera at the top edge "
+                        + "and watch for a purple/white flash.\n\n"
+                        + "NEC \u2014 sends one sample frame of the NEC protocol (address 0x04, "
+                        + "command 0x08), a quick test for NEC-based gear.\n\n"
+                        + "Samsung \u2014 sends the common Samsung TV power-toggle code "
+                        + "(0xE0E0 40BF).\n\n"
+                        + "Projector remote \u2014 opens a full button pad of the projector's own "
+                        + "IR commands.\n\n"
+                        + "Scan codes \u2014 steps through many IR codes in turn to discover which "
+                        + "one a device responds to.")
                 .setPositiveButton("OK", null)
                 .show();
     }
@@ -169,8 +201,17 @@ public class MainActivity extends Activity {
                     final Updater.Info info = Updater.check(MainActivity.this);
                     runOnUiThread(new Runnable() {
                         @Override public void run() {
-                            if (info.newer) showUpdateDialog(info);
-                            else if (manual) toast("Up to date (v" + appVersion() + ")");
+                            if (info.newer) {
+                                pendingUpdate = info;
+                                badge.setVisibility(View.VISIBLE);
+                                ver.setTextColor(0xFFFF5252);   // tint the version chip when an update waits
+                                if (manual) showUpdateDialog(info);
+                            } else {
+                                pendingUpdate = null;
+                                badge.setVisibility(View.GONE);
+                                ver.setTextColor(FG);
+                                if (manual) toast("Up to date (v" + appVersion() + ")");
+                            }
                         }
                     });
                 } catch (final Exception e) {
@@ -369,6 +410,24 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(8);
         b.setLayoutParams(lp);
         return b;
+    }
+
+    /** One of the two square role buttons (icon above a two-line label), side by side. */
+    private void squareButton(LinearLayout row, String emoji, String label, int bg, final Runnable r) {
+        Button b = new Button(this);
+        b.setText(emoji + "\n" + label);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setLineSpacing(0, 1.1f);
+        b.setBackground(roundedBg(bg));
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(110), 1f);
+        lp.setMargins(row.getChildCount() == 0 ? 0 : dp(8), dp(8), 0, 0);
+        b.setLayoutParams(lp);
+        row.addView(b);
     }
 
     private Button smallButton(String text, final Runnable r) {

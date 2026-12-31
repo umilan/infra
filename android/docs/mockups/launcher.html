@@ -2,7 +2,7 @@
 <html>
 <head>
 <meta charset="utf-8">
-<title>IR Remote — launcher v1.13</title>
+<title>IR Remote — launcher v1.20</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; -webkit-font-smoothing: antialiased; }
   html, body { width: 360px; height: 640px; overflow: hidden;
@@ -11,15 +11,21 @@
 
   .header { display: flex; align-items: center; }
   .h-title { color: #fff; font-size: 24px; font-weight: 700; flex: 1; }
-  .ver { color: #9E9E9E; font-size: 13px; padding-right: 8px; }
+  .badge { color: #E53935; font-size: 11px; padding-right: 4px; }
+  .verchip { background: #2E2E2E; color: #FF5252; border-radius: 8px;
+    padding: 5px 10px; font-size: 13px; margin-right: 8px; }
   .info { width: 40px; height: 36px; background: #2E2E2E; color: #ECECEC; border-radius: 8px;
     display: flex; align-items: center; justify-content: center; font-size: 16px; }
 
   .sec { display: flex; align-items: center; padding: 16px 2px 4px; }
   .sec .t { color: #9E9E9E; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; flex: 1; }
 
-  .primary { height: 60px; border-radius: 8px; margin-top: 8px; color: #fff; font-weight: 700;
-    font-size: 17px; display: flex; align-items: center; justify-content: center; }
+  .maprow { display: flex; }
+  .sq { flex: 1; height: 110px; border-radius: 8px; margin-top: 8px; color: #fff; font-weight: 700;
+    font-size: 16px; line-height: 1.2; text-align: center;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .sq + .sq { margin-left: 8px; }
+  .sq .em { font-size: 28px; margin-bottom: 8px; }
   .green { background: #2E7D32; }
   .blue  { background: #1565C0; }
   .small { height: 44px; border-radius: 8px; margin-top: 8px; background: #2E2E2E; color: #ECECEC;
@@ -30,23 +36,24 @@
     border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
   .chip + .chip { margin-left: 6px; }
 
-  .foot { display: flex; align-items: center; padding-top: 14px; }
-  .foot .s { color: #9E9E9E; font-size: 12px; flex: 1; }
-  .foot .u { background: #2E2E2E; color: #ECECEC; border-radius: 8px; font-size: 13px;
-    padding: 8px 14px; }
+  .foot { padding-top: 16px; }
+  .foot .s { color: #9E9E9E; font-size: 12px; padding-left: 2px; }
 </style>
 </head>
 <body>
 <div class="screen">
   <div class="header">
     <div class="h-title">IR Remote</div>
-    <div class="ver">v1.14</div>
+    <div class="badge">●</div>
+    <div class="verchip">v1.20</div>
     <div class="info">ⓘ</div>
   </div>
 
   <div class="sec"><div class="t">Projection mapping</div><div class="info">ⓘ</div></div>
-  <div class="primary green">🎨&nbsp;&nbsp;Controller — draw</div>
-  <div class="primary blue">📽&nbsp;&nbsp;Projector — display</div>
+  <div class="maprow">
+    <div class="sq green"><div class="em">🎨</div>Controller<br>draw</div>
+    <div class="sq blue"><div class="em">📽</div>Projector<br>display</div>
+  </div>
   <div class="small">🔗&nbsp;&nbsp;Pair over Bluetooth…</div>
 
   <div class="sec"><div class="t">IR tools</div><div class="info">ⓘ</div></div>
@@ -62,7 +69,6 @@
 
   <div class="foot">
     <div class="s">IR emitter: present</div>
-    <div class="u">Updates</div>
   </div>
 </div>
 </body>
