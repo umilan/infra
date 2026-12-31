@@ -66,7 +66,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private TextView statusView;
     private Button connectBtn, frameBtn, colorBtn, fillBtn, widthBtn, restoreBtn;
     private final Button[] toolBtns = new Button[5];
-    private LinearLayout row1, row2, row3, selRow;
+    private LinearLayout sidebar, selGroup;
     private boolean frameOn, uiHidden;
     private long lastSceneSend;
     private Pad pad;
@@ -80,59 +80,74 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         setTitle("Mapping controller");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        LinearLayout col = new LinearLayout(this);
-        col.setOrientation(LinearLayout.VERTICAL);
+        // Vertical sidebar (left) so the drawing pad takes the full height,
+        // which fills the projector's 16:9 far better than stacked top rows.
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
 
-        // row 1: connection + view
-        row1 = row();
-        connectBtn = barButton(row1, "\uD83D\uDD17 Connect", click(new Runnable() { public void run() { pickDevice(); } }));
-        frameBtn = barButton(row1, "\u26F6 Frame", click(new Runnable() { public void run() { toggleFrame(); } }));
-        barButton(row1, "\uD83D\uDCF7 Calib", click(new Runnable() { public void run() { takePhoto(); } }))
+        // connection + view
+        connectBtn = sideButton(side, "\uD83D\uDD17 Connect", click(new Runnable() { public void run() { pickDevice(); } }));
+        frameBtn = sideButton(side, "\u26F6 Frame", click(new Runnable() { public void run() { toggleFrame(); } }));
+        sideButton(side, "\uD83D\uDCF7 Calib", click(new Runnable() { public void run() { takePhoto(); } }))
             .setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
-        barButton(row1, "\u2922 Fit", click(new Runnable() { public void run() { pad.resetView(); } }));
-        barButton(row1, "\uD83D\uDE48 Hide UI", click(new Runnable() { public void run() { toggleHideUi(); } }));
-        col.addView(row1);
+        sideButton(side, "\u2922 Fit", click(new Runnable() { public void run() { pad.resetView(); } }));
+        sideButton(side, "\uD83D\uDE48 Hide UI", click(new Runnable() { public void run() { toggleHideUi(); } }));
+        gap(side);
 
-        // row 2: tools + style
-        row2 = row();
-        toolBtns[PEN]    = toolButton(row2, "\u270F Pen", PEN);
-        toolBtns[RECT]   = toolButton(row2, "\u25AD Rect", RECT);
-        toolBtns[OVAL]   = toolButton(row2, "\u25EF Oval", OVAL);
-        toolBtns[LINE]   = toolButton(row2, "\u2571 Line", LINE);
-        toolBtns[SELECT] = toolButton(row2, "\u2316 Select", SELECT);
-        colorBtn = barButton(row2, "\uD83C\uDFA8 Color", new View.OnClickListener() {
+        // tools
+        toolBtns[PEN]    = toolButton(side, "\u270F Pen", PEN);
+        toolBtns[RECT]   = toolButton(side, "\u25AD Rect", RECT);
+        toolBtns[OVAL]   = toolButton(side, "\u25EF Oval", OVAL);
+        toolBtns[LINE]   = toolButton(side, "\u2571 Line", LINE);
+        toolBtns[SELECT] = toolButton(side, "\u2316 Select", SELECT);
+        gap(side);
+
+        // style
+        colorBtn = sideButton(side, "\uD83C\uDFA8 Color", new View.OnClickListener() {
             @Override public void onClick(View v) { showColorPicker(v); } });
-        fillBtn = barButton(row2, "\u25B1 Fill", click(new Runnable() { public void run() { toggleFill(); } }));
-        col.addView(row2);
+        fillBtn = sideButton(side, "\u25B1 Fill", click(new Runnable() { public void run() { toggleFill(); } }));
+        widthBtn = sideButton(side, "\u2501 4", click(new Runnable() { public void run() { cycleWidth(); } }));
+        gap(side);
 
-        // row 3: edit + scene ops
-        row3 = row();
-        barButton(row3, "\u21B6 Undo", click(new Runnable() { public void run() { undo(); } }));
-        barButton(row3, "\u21B7 Redo", click(new Runnable() { public void run() { redo(); } }));
-        widthBtn = barButton(row3, "\u2501 4", click(new Runnable() { public void run() { cycleWidth(); } }));
-        barButton(row3, "\uD83D\uDDD1 Clear", click(new Runnable() { public void run() { doClear(); } }));
-        col.addView(row3);
+        // scene ops
+        sideButton(side, "\u21B6 Undo", click(new Runnable() { public void run() { undo(); } }));
+        sideButton(side, "\u21B7 Redo", click(new Runnable() { public void run() { redo(); } }));
+        sideButton(side, "\uD83D\uDDD1 Clear", click(new Runnable() { public void run() { doClear(); } }));
 
-        // row 4: selection actions (shown only when something is selected)
-        selRow = row();
-        barButton(selRow, "\u2B06 To front", click(new Runnable() { public void run() { pad.bringSelFront(); } }));
-        barButton(selRow, "\u2B07 To back", click(new Runnable() { public void run() { pad.sendSelBack(); } }));
-        barButton(selRow, "\u2716 Delete", click(new Runnable() { public void run() { pad.deleteSelected(); } }));
-        selRow.setVisibility(View.GONE);
-        col.addView(selRow);
+        // selection actions (shown only when something is selected)
+        selGroup = new LinearLayout(this);
+        selGroup.setOrientation(LinearLayout.VERTICAL);
+        gap(selGroup);
+        sideButton(selGroup, "\u2B06 Front", click(new Runnable() { public void run() { pad.bringSelFront(); } }));
+        sideButton(selGroup, "\u2B07 Back", click(new Runnable() { public void run() { pad.sendSelBack(); } }));
+        sideButton(selGroup, "\u2716 Delete", click(new Runnable() { public void run() { pad.deleteSelected(); } }));
+        selGroup.setVisibility(View.GONE);
+        side.addView(selGroup);
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(side);
 
         statusView = new TextView(this);
-        statusView.setText("Not connected. Pair in Bluetooth settings, then Connect.");
-        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        statusView.setText("Not connected \u2014 tap Connect.");
+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         statusView.setTextColor(0xFF616161);
-        statusView.setPadding(dp(10), 0, dp(10), dp(2));
-        col.addView(statusView);
+        statusView.setPadding(dp(6), dp(2), dp(6), dp(4));
+        statusView.setMaxLines(3);
+
+        sidebar = new LinearLayout(this);
+        sidebar.setOrientation(LinearLayout.VERTICAL);
+        sidebar.setBackgroundColor(0xFFF2F2F2);
+        sidebar.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        sidebar.addView(statusView);
 
         pad = new Pad(this);
-        pad.setLayoutParams(new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        col.addView(pad);
+
+        LinearLayout rootH = new LinearLayout(this);
+        rootH.setOrientation(LinearLayout.HORIZONTAL);
+        rootH.addView(sidebar, new LinearLayout.LayoutParams(dp(118), LinearLayout.LayoutParams.MATCH_PARENT));
+        rootH.addView(pad, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
         // floating restore button, visible only while the UI is hidden
         restoreBtn = new Button(this);
@@ -143,12 +158,12 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             @Override public void onClick(View v) { toggleHideUi(); } });
         FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
-        rlp.gravity = Gravity.TOP | Gravity.END;
-        rlp.setMargins(0, dp(8), dp(8), 0);
+        rlp.gravity = Gravity.TOP | Gravity.START;
+        rlp.setMargins(dp(8), dp(8), 0, 0);
         restoreBtn.setLayoutParams(rlp);
 
         FrameLayout frame = new FrameLayout(this);
-        frame.addView(col, new FrameLayout.LayoutParams(
+        frame.addView(rootH, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         frame.addView(restoreBtn);
         setContentView(frame);
@@ -214,7 +229,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             Bitmap bmp = MapCalibrateActivity.loadScaled(path, 1600);
             if (bmp != null && corners != null) {
                 pad.setCalibration(bmp, corners);
-                statusView.setText("Calibrated \u2014 draw on the straightened view (long-press Calib to clear).");
+                statusView.setText("Calibrated.");
             }
         }
     }
@@ -246,7 +261,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     @Override public void onClosed(String reason) {
         connected = false; link = null;
-        statusView.setText("Disconnected (" + reason + "). Tap Connect to retry.");
+        statusView.setText("Disconnected: " + reason);
         connectBtn.getBackground().clearColorFilter();
         connectBtn.setTextColor(Color.BLACK);
     }
@@ -379,12 +394,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private void toggleHideUi() {
         uiHidden = !uiHidden;
-        int vis = uiHidden ? View.GONE : View.VISIBLE;
-        row1.setVisibility(vis);
-        row2.setVisibility(vis);
-        row3.setVisibility(vis);
-        statusView.setVisibility(vis);
-        selRow.setVisibility(!uiHidden && pad.hasSelection() ? View.VISIBLE : View.GONE);
+        sidebar.setVisibility(uiHidden ? View.GONE : View.VISIBLE);
         restoreBtn.setVisibility(uiHidden ? View.VISIBLE : View.GONE);
     }
 
@@ -392,7 +402,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private int currentFill()  { return (PALETTE[colorIdx] & 0x00FFFFFF) | 0x99000000; }
 
     void onSelectionChanged(boolean has) {
-        if (!uiHidden) selRow.setVisibility(has ? View.VISIBLE : View.GONE);
+        if (selGroup != null) selGroup.setVisibility(has ? View.VISIBLE : View.GONE);
     }
 
     // ---- the editor surface ----------------------------------------------
@@ -716,30 +726,32 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         return new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } };
     }
 
-    private LinearLayout row() {
-        LinearLayout r = new LinearLayout(this);
-        r.setOrientation(LinearLayout.HORIZONTAL);
-        r.setPadding(dp(4), dp(3), dp(4), 0);
-        return r;
-    }
-
     private Button toolButton(LinearLayout parent, String text, final int t) {
-        return barButton(parent, text, new View.OnClickListener() { @Override public void onClick(View v) { setTool(t); } });
+        return sideButton(parent, text, new View.OnClickListener() { @Override public void onClick(View v) { setTool(t); } });
     }
 
-    private Button barButton(LinearLayout parent, String text, View.OnClickListener l) {
+    /** A full-width button stacked in the vertical sidebar (icon + left-aligned label). */
+    private Button sideButton(LinearLayout parent, String text, View.OnClickListener l) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        b.setPadding(0, 0, 0, 0);
-        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(8), 0, dp(2), 0);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setMinimumHeight(dp(40));
         b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        lp.setMargins(dp(2), 0, dp(2), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(3), dp(2), dp(3), 0);
         b.setLayoutParams(lp);
         parent.addView(b);
         return b;
+    }
+
+    private void gap(LinearLayout parent) {
+        View v = new View(this);
+        v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)));
+        parent.addView(v);
     }
 
     private int dp(int v) {
