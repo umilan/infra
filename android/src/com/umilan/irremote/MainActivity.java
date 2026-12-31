@@ -7,12 +7,15 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.hardware.ConsumerIrManager;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.FrameLayout;
@@ -40,6 +43,7 @@ public class MainActivity extends Activity {
     private static final int MUTED   = 0xFF9E9E9E;
     private static final int GREEN   = 0xFF2E7D32;
     private static final int BLUE    = 0xFF1565C0;
+    private static final int FOCUS   = 0xFF40C4FF;   // D-pad / remote focus ring
 
     private ConsumerIrManager ir;
     private TextView statusLine, ver, badge;
@@ -47,6 +51,7 @@ public class MainActivity extends Activity {
     private Updater.Info pendingUpdate;
     private final java.util.List<Button> irButtons = new ArrayList<>();
     private View irToolsHeader;
+    private View initialFocus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -81,6 +86,8 @@ public class MainActivity extends Activity {
         // with a red dot badge tucked into its top-right corner when an update waits
         verChip = new FrameLayout(this);
         verChip.setOnClickListener(versionTap);
+        verChip.setFocusable(true);                 // reachable by the remote/D-pad
+        verChip.setBackground(focusRingOnly());
         ver = new TextView(this);
         ver.setText("v" + appVersion());
         ver.setTextColor(MUTED);
@@ -119,6 +126,7 @@ public class MainActivity extends Activity {
             public void run() { startActivity(new Intent(MainActivity.this, MapProjectorActivity.class)); }
         });
         root.addView(mapRow);
+        initialFocus = mapRow.getChildAt(0);     // land on "Controller" for the remote
         root.addView(smallButton("\uD83D\uDD17  Pair over Bluetooth\u2026", new Runnable() {
             public void run() {
                 try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
@@ -166,7 +174,18 @@ public class MainActivity extends Activity {
             for (Button b : irButtons) { b.setEnabled(false); b.setAlpha(0.4f); }
         }
 
+        // Land focus on a primary action so a projector remote can drive the page
+        // from the first key press (arrows move, OK/Enter activates).
+        if (initialFocus != null) initialFocus.requestFocus();
+
         checkForUpdates(false); // silent auto-check
+    }
+
+    /** Esc / Back on the remote behaves as Back; arrows + OK are handled by the
+     *  focus system (every control uses a focusable background with a ring). */
+    @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_ESCAPE) { onBackPressed(); return true; }
+        return super.onKeyDown(keyCode, event);
     }
 
     // ---- info dialogs -----------------------------------------------------
@@ -236,7 +255,7 @@ public class MainActivity extends Activity {
                                 pendingUpdate = null;
                                 badge.setVisibility(View.GONE);
                                 ver.setTextColor(MUTED);
-                                verChip.setBackground(null);              // idle: no background
+                                verChip.setBackground(focusRingOnly());   // idle: no fill, still shows focus ring
                                 if (manual) toast("Up to date (v" + appVersion() + ")");
                             }
                         }
@@ -488,10 +507,31 @@ public class MainActivity extends Activity {
         irButtons.add(b);
     }
 
-    private GradientDrawable roundedBg(int color) {
+    /** Rounded background that shows a bright ring when focused (remote/D-pad) or
+     *  pressed, so the selected control is obvious on a projector with no cursor. */
+    private Drawable roundedBg(int color) {
+        StateListDrawable sl = new StateListDrawable();
+        sl.addState(new int[]{android.R.attr.state_pressed}, roundFill(color, FOCUS, dp(3)));
+        sl.addState(new int[]{android.R.attr.state_focused}, roundFill(color, FOCUS, dp(3)));
+        sl.addState(new int[0], roundFill(color, 0, 0));
+        return sl;
+    }
+
+    /** Transparent-fill background that only shows the focus ring (for the version
+     *  chip in its idle, no-background state). */
+    private Drawable focusRingOnly() {
+        StateListDrawable sl = new StateListDrawable();
+        sl.addState(new int[]{android.R.attr.state_pressed}, roundFill(Color.TRANSPARENT, FOCUS, dp(2)));
+        sl.addState(new int[]{android.R.attr.state_focused}, roundFill(Color.TRANSPARENT, FOCUS, dp(2)));
+        sl.addState(new int[0], roundFill(Color.TRANSPARENT, 0, 0));
+        return sl;
+    }
+
+    private GradientDrawable roundFill(int color, int strokeColor, int strokeW) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(color);
         g.setCornerRadius(dp(8));
+        if (strokeW > 0) g.setStroke(strokeW, strokeColor);
         return g;
     }
 
