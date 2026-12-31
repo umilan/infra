@@ -61,7 +61,10 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
     }
 
     private void startServer() {
+        board.setReady(false);
+        board.clearDiag();
         board.setStatus("Waiting for phone\u2026  (pair + connect from the controller)");
+        board.addDiag("Starting Bluetooth server\u2026");
         link = BtLink.serve(this);
     }
 
@@ -126,11 +129,22 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
     // ---- BtLink.Listener (main thread) ------------------------------------
 
     @Override public void onConnected(String remoteName) {
+        board.setStatus("Socket from " + remoteName + " \u2014 handshaking\u2026");
+        board.addDiag("Socket from " + remoteName + " \u2014 awaiting heartbeat");
+        if (link != null) link.send("HELLO " + board.getWidth() + " " + board.getHeight());
+    }
+
+    @Override public void onStatus(String msg) { board.addDiag(msg); }
+
+    @Override public void onReady(String remoteName) {
+        board.addDiag("Heartbeat OK \u2014 link live");
         board.setStatus("Connected: " + remoteName);
-        link.send("HELLO " + board.getWidth() + " " + board.getHeight());
+        board.setReady(true);                                // now show the artwork
     }
 
     @Override public void onClosed(String reason) {
+        board.setReady(false);
+        board.addDiag("Closed: " + reason);
         board.setStatus("Disconnected (" + reason + ")");
         link = null;
         // auto-restart so the phone can reconnect without leaving this screen
@@ -174,6 +188,14 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         private String status = "";
         private final float density;
 
+        // Pairing/diagnostics screen: shown until a bidirectional heartbeat is
+        // confirmed, so we never jump to a blank "connected" board that isn't
+        // actually receiving anything.
+        private boolean ready;
+        private final java.util.ArrayList<String> diagLog = new java.util.ArrayList<>();
+        private final Paint diagP = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint diagTitle = new Paint(Paint.ANTI_ALIAS_FLAG);
+
         // keyboard-driven state (projector remote / USB keyboard)
         private final java.util.HashSet<Integer> hidden = new java.util.HashSet<>(); // hidden layer indices (0-based)
         private int projAlpha = 255;          // [ and ] adjust overall projection opacity
@@ -210,10 +232,21 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             statusP.setColor(0xCCFFFFFF);
             statusP.setTextSize(13 * density);
             checkP.setStyle(Paint.Style.FILL);
+            diagP.setColor(0xFFCFE8FF); diagP.setTextSize(13 * density);
+            diagTitle.setColor(0xFFFFFFFF); diagTitle.setTextSize(20 * density); diagTitle.setFakeBoldText(true);
         }
 
         void setStatus(String s) { status = s; invalidate(); }
         void setFrame(boolean on) { frameOn = on; invalidate(); }
+
+        void setReady(boolean r) { ready = r; invalidate(); }
+        boolean isReady() { return ready; }
+        void addDiag(String m) {
+            diagLog.add(m);
+            while (diagLog.size() > 16) diagLog.remove(0);
+            invalidate();
+        }
+        void clearDiag() { diagLog.clear(); invalidate(); }
 
         void setScene(java.util.List<Shape> shapes) {
             scene.clear(); scene.addAll(shapes);
@@ -320,6 +353,7 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
 
         @Override protected void onDraw(Canvas c) {
             int w = getWidth(), h = getHeight();
+            if (!ready) { drawDiagnostics(c, w, h); return; }   // stay on pairing screen until heartbeat
             if (frameOn) {
                 // Calibration mode: hide all painted content; show only the
                 // high-contrast corner markers on black, so the projected frame
@@ -345,6 +379,32 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
             if (status != null && status.length() > 0) {
                 c.drawText(status, 16 * density, 22 * density, statusP);
             }
+        }
+
+        /** Pairing / diagnostics screen: a readable log of the connection handshake,
+         *  shown until a bidirectional heartbeat flips us to the live board. */
+        private void drawDiagnostics(Canvas c, int w, int h) {
+            c.drawColor(0xFF0A1020);                             // dark blue = "not live yet"
+            float x = 40 * density;
+            float y = 56 * density;
+            c.drawText("Projection \u2014 pairing", x, y, diagTitle);
+            y += 30 * density;
+            c.drawText("Waiting for a confirmed heartbeat from the phone before showing artwork.",
+                       x, y, diagP);
+            y += 30 * density;
+            if (status != null && status.length() > 0) { c.drawText(status, x, y, diagP); y += 24 * density; }
+            y += 6 * density;
+            for (String s : diagLog) { c.drawText(s, x, y, diagP); y += 19 * density; }
+            String id = adapterId();
+            if (id.length() > 0) c.drawText(id, x, h - 28 * density, diagP);
+        }
+
+        private String adapterId() {
+            try {
+                android.bluetooth.BluetoothAdapter a = android.bluetooth.BluetoothAdapter.getDefaultAdapter();
+                if (a != null) return "This projector: \"" + a.getName() + "\"   " + a.getAddress();
+            } catch (Throwable ignore) {}
+            return "";
         }
 
         private void drawFrame(Canvas c) {

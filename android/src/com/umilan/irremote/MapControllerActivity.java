@@ -58,8 +58,12 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private static final int BTN_BG = 0xFF2E2E2E, BTN_FG = 0xFFECECEC;
 
     private BtLink link;
-    private boolean connected;
+    private boolean connected;                   // socket open
+    private boolean ready;                       // heartbeat confirmed both ways
+    private String peerName;                     // remote device name once connected
     private BluetoothDevice lastDevice;          // for one-tap reconnect / refresh
+    private android.app.AlertDialog connectDlg;  // live pairing/diagnostics dialog
+    private TextView connectLog;                 // its scrolling log view
     private int strokeIdx = 2, fillIdx = 4;      // red stroke, blue fill (black is now index 1)
     private boolean fillOn = true;
     private boolean syncingFill;   // guards the Fill checkbox while code toggles it
@@ -250,6 +254,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        dismissConnectDialog();
         if (link != null) { link.close(); link = null; }
         if (web != null) { web.close(); web = null; }
     }
@@ -285,15 +290,46 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private void connectTo(BluetoothDevice dev) {
         if (link != null) link.close();
         lastDevice = dev;
+        connected = false; ready = false;
         statusView.setText("Connecting to " + dev.getName() + "\u2026");
+        showConnectDialog(dev);
         link = BtLink.connect(dev, this);
+    }
+
+    /** Live pairing / diagnostics dialog. Stays up (showing the handshake log)
+     *  until a bidirectional heartbeat lands; auto-closes on success. */
+    private void showConnectDialog(BluetoothDevice dev) {
+        connectLog = new TextView(this);
+        connectLog.setText("Connecting to " + dev.getName() + "\n");
+        connectLog.setTextColor(0xFFDDDDDD);
+        connectLog.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        connectLog.setTypeface(android.graphics.Typeface.MONOSPACE);
+        connectLog.setPadding(dp(16), dp(12), dp(16), dp(12));
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(connectLog);
+        connectDlg = new AlertDialog.Builder(this)
+                .setTitle("Pairing with projector")
+                .setView(sv)
+                .setNegativeButton("Close", null)
+                .create();
+        connectDlg.show();
+    }
+
+    private void connectDiag(String line) {
+        if (connectLog == null) return;
+        connectLog.append(line + "\n");
+    }
+
+    private void dismissConnectDialog() {
+        if (connectDlg != null) { try { connectDlg.dismiss(); } catch (Exception ignore) {} connectDlg = null; }
+        connectLog = null;
     }
 
     /** Reconnect / refresh: drop any current link and connect afresh to the last
      *  projector (or pick one if none is remembered). Use when the projector froze. */
     private void reconnect() {
         if (link != null) { link.close(); link = null; }
-        connected = false;
+        connected = false; ready = false;
         if (lastDevice != null) connectTo(lastDevice);
         else pickDevice();
     }
@@ -336,16 +372,29 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     // ---- BtLink.Listener (main thread) ------------------------------------
 
     @Override public void onConnected(String remoteName) {
-        connected = true;
+        connected = true; ready = false; peerName = remoteName;
+        statusView.setText("Handshaking with " + remoteName + "\u2026");
+        connectDiag("\u2713 socket open \u2014 waiting for heartbeat\u2026");
+        // push state now; the real "go" is onReady, but sending early is harmless
+        if (link != null) { link.send("FRAME " + (frameOn ? "1" : "0")); sendSceneNow(); }
+    }
+
+    @Override public void onStatus(String msg) { connectDiag(msg); }
+
+    @Override public void onReady(String remoteName) {
+        connected = true; ready = true; peerName = remoteName;
         statusView.setText("Connected: " + remoteName);
+        connectDiag("\u2713 heartbeat confirmed \u2014 link live");
         toast("Connected: " + remoteName);
-        link.send("FRAME " + (frameOn ? "1" : "0"));
-        sendSceneNow();
+        dismissConnectDialog();
+        // resend so the projector (which only shows artwork once ready) has the scene
+        if (link != null) { link.send("FRAME " + (frameOn ? "1" : "0")); sendSceneNow(); }
     }
 
     @Override public void onClosed(String reason) {
-        connected = false; link = null;
+        connected = false; ready = false; link = null;
         statusView.setText("Disconnected: " + reason);
+        connectDiag("\u2717 closed: " + reason);
         toast("Disconnected: " + reason);
     }
 
@@ -596,8 +645,11 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         });
         box.addView(fr);
 
-        // Connect to projector (Bluetooth)
-        box.addView(dialogButton(connected ? "Disconnect projector" : "Connect to projector\u2026",
+        // Connect to projector — becomes a live status line once connected.
+        String connLabel = ready    ? "\u2713 Connected: " + peerName + "   (tap to disconnect)"
+                         : connected ? "Handshaking\u2026   (tap to cancel)"
+                         :             "Connect to projector\u2026";
+        box.addView(dialogButton(connLabel,
             new Runnable() { public void run() {
                 dlg[0].dismiss();
                 if (connected && link != null) link.close(); else pickDevice();

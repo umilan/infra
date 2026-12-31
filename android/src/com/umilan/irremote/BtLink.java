@@ -50,8 +50,16 @@ public class BtLink {
     private static final long HEARTBEAT_MS = 2500;
 
     public interface Listener {
+        /** Socket opened (handshake not yet confirmed). */
         void onConnected(String remoteName);
+        /** First line received from the peer — the link is live in BOTH directions
+         *  (the peer's app, not just its Bluetooth stack, is answering). Only now is
+         *  it safe to leave the pairing/diagnostic screen. */
+        void onReady(String remoteName);
+        /** A line of application data (keepalive PINGs are filtered out). */
         void onLine(String line);
+        /** Human-readable progress/diagnostic line for the pairing screen. */
+        void onStatus(String msg);
         void onClosed(String reason);
     }
 
@@ -88,53 +96,118 @@ public class BtLink {
             BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
             if (a == null) { fail("no Bluetooth adapter"); return; }
             if (!a.isEnabled()) { fail("Bluetooth is off"); return; }
+            diag("Listening for the controller (SPP)\u2026");
             server = a.listenUsingInsecureRfcommWithServiceRecord(SERVICE_NAME, UUID_SPP);
             BluetoothSocket s = server.accept();           // blocks until a phone connects
             try { server.close(); } catch (IOException ignore) {}
             server = null;
+            diag("Phone connected \u2014 waiting for heartbeat\u2026");
             setup(s);
         } catch (IOException e) {
             fail("server: " + e.getMessage());
         }
     }
 
+    /** Labels for every connect strategy we try, in order. Index matches makeSocket(). */
+    private static final String[] STRATEGY = {
+            "SDP service record (insecure)",
+            "SDP service record (secure)",
+            "direct channel 1 (insecure)",
+            "direct channel 2 (insecure)",
+            "direct channel 3 (insecure)",
+    };
+
     private void runClient(BluetoothDevice dev) {
         BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
-        if (a != null) a.cancelDiscovery();                // discovery slows down connect()
-        String last = "failed";
-        // A couple of attempts: cheap projector firmware often rejects the first
-        // SDP-based connect after a freeze, but accepts a retry or the direct
-        // channel-1 fallback.
-        for (int attempt = 0; attempt < 3 && running; attempt++) {
-            try {
-                BluetoothSocket s = dev.createInsecureRfcommSocketToServiceRecord(UUID_SPP);
-                s.connect();                               // blocks
-                setup(s);                                  // returns only once the link closes
-                return;
-            } catch (IOException e) {
-                last = e.getMessage();
-                BluetoothSocket fb = fallbackSocket(dev);  // hidden createInsecureRfcommSocket(1)
-                if (fb != null) {
-                    try { fb.connect(); setup(fb); return; }
-                    catch (IOException e2) { last = "fallback: " + e2.getMessage();
-                        try { fb.close(); } catch (IOException ignore) {} }
+        if (a == null) { fail("no Bluetooth adapter"); return; }
+        if (!a.isEnabled()) { fail("Bluetooth is off"); return; }
+        a.cancelDiscovery();                               // discovery slows down connect()
+
+        diag("Target: " + nameOf(dev) + "  [" + dev.getAddress() + "]");
+        diag("Pairing bond: " + bondState(dev));
+        if (dev.getBondState() != BluetoothDevice.BOND_BONDED)
+            diag("WARNING: not paired in Android Bluetooth settings");
+
+        String last = "no attempt made";
+        // Two rounds. Before each we refresh the projector's SDP record, because a
+        // stale cache (old app version / different channel) is the usual reason a
+        // connect fails while the projector is clearly listening.
+        for (int round = 0; round < 2 && running; round++) {
+            diag(round == 0 ? "Refreshing service list (SDP)\u2026"
+                            : "Retry round: refreshing SDP again\u2026");
+            refreshSdp(dev);
+            for (int i = 0; i < STRATEGY.length && running; i++) {
+                diag("Trying " + STRATEGY[i] + "\u2026");
+                BluetoothSocket s = makeSocket(dev, i);
+                if (s == null) { diag("  \u2014 not available on this phone"); continue; }
+                try {
+                    a.cancelDiscovery();
+                    s.connect();                           // blocks until connected or refused
+                    diag("Socket OPEN via " + STRATEGY[i] + " \u2014 waiting for heartbeat\u2026");
+                    setup(s);                              // returns only once the link closes
+                    return;
+                } catch (IOException e) {
+                    last = STRATEGY[i] + ": " + e.getMessage();
+                    diag("  \u2717 " + e.getMessage());
+                    try { s.close(); } catch (IOException ignore) {}
                 }
+                if (!running) break;
+                try { Thread.sleep(300); } catch (InterruptedException ie) { break; }
             }
-            if (!running) break;
-            try { Thread.sleep(500); } catch (InterruptedException ie) { break; }
         }
         fail("connect: " + last);
     }
 
-    /** Hidden-API SPP socket on channel 1 — a last-resort path when SDP lookup
-     *  flakes out on cheap firmware. Returns null if the method isn't available. */
-    private static BluetoothSocket fallbackSocket(BluetoothDevice dev) {
+    /** Build the socket for strategy i (see STRATEGY). Hidden-API channel sockets
+     *  return null when the method isn't available. */
+    private static BluetoothSocket makeSocket(BluetoothDevice dev, int i) {
         try {
-            return (BluetoothSocket) dev.getClass()
-                    .getMethod("createInsecureRfcommSocket", int.class).invoke(dev, 1);
+            switch (i) {
+                case 0: return dev.createInsecureRfcommSocketToServiceRecord(UUID_SPP);
+                case 1: return dev.createRfcommSocketToServiceRecord(UUID_SPP);
+                case 2: return channelSocket(dev, 1);
+                case 3: return channelSocket(dev, 2);
+                case 4: return channelSocket(dev, 3);
+                default: return null;
+            }
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    /** Hidden-API SPP socket on a fixed channel — bypasses SDP lookup entirely,
+     *  a last resort when the projector's service record can't be found. */
+    private static BluetoothSocket channelSocket(BluetoothDevice dev, int ch) {
+        try {
+            return (BluetoothSocket) dev.getClass()
+                    .getMethod("createInsecureRfcommSocket", int.class).invoke(dev, ch);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Ask the stack to re-read the peer's SDP records, then give it a moment to
+     *  land (fetchUuidsWithSdp is asynchronous; we just wait briefly). */
+    private void refreshSdp(BluetoothDevice dev) {
+        try { dev.fetchUuidsWithSdp(); } catch (Throwable ignore) {}
+        try { Thread.sleep(1500); } catch (InterruptedException ignore) {}
+    }
+
+    private static String bondState(BluetoothDevice d) {
+        switch (d.getBondState()) {
+            case BluetoothDevice.BOND_BONDED:  return "paired";
+            case BluetoothDevice.BOND_BONDING: return "pairing\u2026";
+            default:                           return "NOT paired";
+        }
+    }
+
+    private static String nameOf(BluetoothDevice d) {
+        String n = d.getName();
+        return (n == null || n.isEmpty()) ? "(unnamed)" : n;
+    }
+
+    private void diag(final String m) {
+        post(new Runnable() { public void run() { if (running) listener.onStatus(m); } });
     }
 
     // ---- shared pipe ------------------------------------------------------
@@ -146,12 +219,21 @@ public class BtLink {
             final String name = safeName(s);
             post(new Runnable() { public void run() { if (running) listener.onConnected(name); } });
 
+            // Send a heartbeat right away so the peer confirms us within moments,
+            // rather than waiting up to one HEARTBEAT_MS interval.
+            outbox.offer(PING);
+
             // single writer thread drains the outbox
             new Thread(new Runnable() { public void run() { writeLoop(); } }, "bt-writer").start();
 
             BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
             String line;
+            boolean firstSeen = false;
             while (running && (line = r.readLine()) != null) {
+                if (!firstSeen) {                              // first byte back => bidirectional link live
+                    firstSeen = true;
+                    post(new Runnable() { public void run() { if (running) listener.onReady(name); } });
+                }
                 if (PING.equals(line)) continue;               // keepalive — not protocol
                 final String ln = line;
                 post(new Runnable() { public void run() { if (running) listener.onLine(ln); } });
