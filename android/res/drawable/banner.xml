@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Leanback launcher banner (shown in the TV Applications row). A plain
+     gradient so no bitmap asset is needed; the launcher overlays the app name. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient android:angle="45" android:startColor="#2E7D32" android:endColor="#1565C0" />
+</shape>
