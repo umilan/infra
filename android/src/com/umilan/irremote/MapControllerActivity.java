@@ -54,6 +54,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             0xFFFFEA00, 0xFF00E5FF, 0xFFE040FB, 0xFFFF6D00
     };
     private static final int[] WIDTHS = {2, 4, 6, 10, 16};
+    private static final int BTN_BG = 0xFF2E2E2E, BTN_FG = 0xFFECECEC;
 
     private BtLink link;
     private boolean connected;
@@ -132,13 +133,13 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         statusView = new TextView(this);
         statusView.setText("Not connected \u2014 tap Connect.");
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        statusView.setTextColor(0xFF616161);
+        statusView.setTextColor(0xFF9E9E9E);
         statusView.setPadding(dp(6), dp(2), dp(6), dp(4));
         statusView.setMaxLines(3);
 
         sidebar = new LinearLayout(this);
         sidebar.setOrientation(LinearLayout.VERTICAL);
-        sidebar.setBackgroundColor(0xFFF2F2F2);
+        sidebar.setBackgroundColor(0xFF161616);
         sidebar.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         sidebar.addView(statusView);
 
@@ -153,6 +154,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         restoreBtn = new Button(this);
         restoreBtn.setText("\u2630");
         restoreBtn.setAllCaps(false);
+        restoreBtn.setBackground(roundedBg(BTN_BG));
+        restoreBtn.setTextColor(BTN_FG);
         restoreBtn.setVisibility(View.GONE);
         restoreBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { toggleHideUi(); } });
@@ -252,7 +255,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override public void onConnected(String remoteName) {
         connected = true;
         statusView.setText("Connected: " + remoteName);
-        connectBtn.getBackground().setColorFilter(0xFF2E7D32, PorterDuff.Mode.MULTIPLY);
+        setBtnColor(connectBtn, 0xFF2E7D32);
         connectBtn.setTextColor(Color.WHITE);
         frameBtn.setEnabled(true);
         link.send("FRAME " + (frameOn ? "1" : "0"));
@@ -262,8 +265,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override public void onClosed(String reason) {
         connected = false; link = null;
         statusView.setText("Disconnected: " + reason);
-        connectBtn.getBackground().clearColorFilter();
-        connectBtn.setTextColor(Color.BLACK);
+        setBtnColor(connectBtn, BTN_BG);
+        connectBtn.setTextColor(BTN_FG);
     }
 
     @Override public void onLine(String line) {
@@ -335,10 +338,21 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private void highlightTool() {
         for (int i = 0; i < toolBtns.length; i++) {
             if (toolBtns[i] == null) continue;
-            toolBtns[i].getBackground().setColorFilter(
-                    i == tool ? 0xFF1565C0 : 0xFFDDDDDD, PorterDuff.Mode.MULTIPLY);
-            toolBtns[i].setTextColor(i == tool ? Color.WHITE : Color.BLACK);
+            setBtnColor(toolBtns[i], i == tool ? 0xFF1565C0 : BTN_BG);
+            toolBtns[i].setTextColor(BTN_FG);
         }
+    }
+
+    private GradientDrawable roundedBg(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(5));
+        return g;
+    }
+
+    private static void setBtnColor(Button b, int color) {
+        android.graphics.drawable.Drawable d = b.getBackground();
+        if (d instanceof GradientDrawable) ((GradientDrawable) d).setColor(color);
     }
 
     private void showColorPicker(View anchor) {
@@ -346,7 +360,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         grid.setOrientation(LinearLayout.HORIZONTAL);
         int p = dp(8);
         grid.setPadding(p, p, p, p);
-        grid.setBackgroundColor(0xFFFFFFFF);
+        grid.setBackgroundColor(0xFF202020);
         final PopupWindow pw = new PopupWindow(grid,
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, true);
         for (int i = 0; i < PALETTE.length; i++) {
@@ -359,7 +373,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             GradientDrawable gd = new GradientDrawable();
             gd.setColor(PALETTE[i]);
             gd.setCornerRadius(dp(5));
-            gd.setStroke(dp(idx == colorIdx ? 3 : 1), idx == colorIdx ? 0xFF000000 : 0xFFBDBDBD);
+            gd.setStroke(dp(idx == colorIdx ? 3 : 1), idx == colorIdx ? 0xFFFFFFFF : 0xFF555555);
             sw.setBackground(gd);
             sw.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
@@ -368,14 +382,14 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             });
             grid.addView(sw);
         }
-        pw.setBackgroundDrawable(new ColorDrawable(0xFFFFFFFF));
+        pw.setBackgroundDrawable(new ColorDrawable(0xFF202020));
         pw.setElevation(dp(8));
         pw.showAsDropDown(anchor);
     }
 
     private void applyColorSwatch() {
         int c = PALETTE[colorIdx];
-        colorBtn.getBackground().setColorFilter(c, PorterDuff.Mode.MULTIPLY);
+        setBtnColor(colorBtn, c);
         colorBtn.setTextColor(luminance(c) > 0.6 ? Color.BLACK : Color.WHITE);
     }
 
@@ -739,6 +753,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         b.setPadding(dp(8), 0, dp(2), 0);
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setMinimumHeight(dp(40));
+        b.setBackground(roundedBg(BTN_BG));
+        b.setTextColor(BTN_FG);
         b.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
