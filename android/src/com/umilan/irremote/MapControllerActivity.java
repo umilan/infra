@@ -34,6 +34,7 @@ import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -88,81 +89,65 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         pad = new Pad(this);
 
-        // ---- top action bar: view / connection + scene actions (scrolls if wide) ----
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), dp(2), dp(6), dp(2));
-
-        frameBtn = iconBar(bar, Lucide.FRAME, "Frame", new Runnable() { public void run() { toggleFrame(); } });
-        fitBtn = iconBar(bar, Lucide.MINIMIZE, "Fit", new Runnable() { public void run() { pad.resetView(); } });
-        iconBar(bar, Lucide.FULLSCREEN, "Hide UI", new Runnable() { public void run() { toggleHideUi(); } });
-        iconBar(bar, Lucide.CAMERA, "Calib", new Runnable() { public void run() { takePhoto(); } })
-            .setOnLongClickListener(new View.OnLongClickListener() {
-                @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
-        webBtn = iconBar(bar, Lucide.GLOBE, "Web", new Runnable() { public void run() { toggleWeb(); } });
-        connectBtn = iconBar(bar, Lucide.LINK, "Connect", new Runnable() { public void run() { pickDevice(); } });
-        iconBar(bar, Lucide.SETTINGS, "Settings", new Runnable() { public void run() { showSettings(); } });
-        barSep(bar);
-        iconBar(bar, Lucide.UNDO, "Undo", new Runnable() { public void run() { undo(); } });
-        iconBar(bar, Lucide.REDO, "Redo", new Runnable() { public void run() { redo(); } });
-        iconBar(bar, Lucide.X, "Clear", new Runnable() { public void run() { doClear(); } })
-            .setOnLongClickListener(new View.OnLongClickListener() {
-                @Override public boolean onLongClick(View v) { pad.clearAll(); wire("CLR"); toast("Cleared"); return true; } });
-        iconBar(bar, Lucide.ARROW_UP, "Front", new Runnable() { public void run() { pad.bringSelFront(); } });
-        iconBar(bar, Lucide.ARROW_DOWN, "Back", new Runnable() { public void run() { pad.sendSelBack(); } });
-        iconBar(bar, Lucide.TRASH, "Delete", new Runnable() { public void run() { pad.deleteSelected(); } });
-
-        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
-        hsv.setHorizontalScrollBarEnabled(false);
-        hsv.addView(bar);
-
+        // ---- top action bar: view / connection + scene actions (stretched to full width) ----
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setBackgroundColor(0xFF0A0A0A);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.addView(hsv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        topBar.setPadding(dp(4), dp(2), dp(4), dp(2));
 
-        // ---- left sidebar: Tools / Fill / Stroke / Actions ----
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
-        side.setPadding(0, dp(2), 0, dp(10));
+        frameBtn = iconBar(topBar, Lucide.FRAME, "Frame", new Runnable() { public void run() { toggleFrame(); } });
+        fitBtn = iconBar(topBar, Lucide.MINIMIZE, "Fit", new Runnable() { public void run() { pad.resetView(); } });
+        iconBar(topBar, Lucide.FULLSCREEN, "Hide UI", new Runnable() { public void run() { toggleHideUi(); } });
+        iconBar(topBar, Lucide.CAMERA, "Calib", new Runnable() { public void run() { takePhoto(); } })
+            .setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
+        webBtn = iconBar(topBar, Lucide.GLOBE, "Web", new Runnable() { public void run() { toggleWeb(); } });
+        connectBtn = iconBar(topBar, Lucide.LINK, "Connect", new Runnable() { public void run() { pickDevice(); } });
+        iconBar(topBar, Lucide.SETTINGS, "Settings", new Runnable() { public void run() { showSettings(); } });
+        iconBar(topBar, Lucide.REFRESH, "Update", new Runnable() { public void run() { checkForUpdates(true); } });
+        barSep(topBar);
+        iconBar(topBar, Lucide.UNDO, "Undo", new Runnable() { public void run() { undo(); } });
+        iconBar(topBar, Lucide.REDO, "Redo", new Runnable() { public void run() { redo(); } });
+        iconBar(topBar, Lucide.X, "Clear", new Runnable() { public void run() { doClear(); } })
+            .setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { pad.clearAll(); wire("CLR"); toast("Cleared"); return true; } });
+        iconBar(topBar, Lucide.ARROW_UP, "Front", new Runnable() { public void run() { pad.bringSelFront(); } });
+        iconBar(topBar, Lucide.ARROW_DOWN, "Back", new Runnable() { public void run() { pad.sendSelBack(); } });
+        iconBar(topBar, Lucide.TRASH, "Delete", new Runnable() { public void run() { pad.deleteSelected(); } });
 
-        sectionLabel(side, "Tools");
+        // ---- left sidebar: responsive & scroll-free (Tools / Fill / Stroke) ----
+        // Grids flex to share the remaining height; cells are weighted so they
+        // grow and shrink with the sidebar width when the divider is dragged.
+        sidebar = new LinearLayout(this);
+        sidebar.setOrientation(LinearLayout.VERTICAL);
+        sidebar.setBackgroundColor(0xFF161616);
+        sidebar.setPadding(0, dp(2), 0, dp(3));
+
+        sectionLabel(sidebar, "Tools");
         final int[] toolIds = { SELECT, PEN, LINE, RECT, OVAL, ERASER };
         final String[][] toolIcons = { Lucide.POINTER, Lucide.PENCIL, Lucide.SLASH, Lucide.SQUARE, Lucide.CIRCLE, Lucide.ERASER };
         final String[] toolNames = { "Select", "Pen", "Line", "Rect", "Oval", "Eraser" };
-        LinearLayout tgrid = new LinearLayout(this);
-        tgrid.setOrientation(LinearLayout.VERTICAL);
-        tgrid.setPadding(dp(8), 0, dp(8), dp(2));
+        LinearLayout tgrid = flexCol(sidebar, 2f);
         LinearLayout trow = null;
-        for (int i = 0; i < toolIds.length; i++) {
-            if (i % 4 == 0) { trow = new LinearLayout(this); trow.setOrientation(LinearLayout.HORIZONTAL); tgrid.addView(trow); }
-            toolBtns[toolIds[i]] = iconToolGrid(trow, toolIcons[i], toolNames[i], toolIds[i]);
+        for (int i = 0; i < 8; i++) {   // pad to 8 → both rows keep 4 equal columns
+            if (i % 4 == 0) trow = flexRow(tgrid);
+            if (i < toolIds.length) toolBtns[toolIds[i]] = iconToolCell(trow, toolIcons[i], toolNames[i], toolIds[i]);
+            else flexSpacer(trow);
         }
-        side.addView(tgrid);
 
-        fillHeader(side);
-        swatchGrid(side, fillSw, true);
+        fillHeader(sidebar);
+        swatchFlex(sidebar, fillSw, true, 2f);
 
-        strokeHeader(side);
-        swatchGrid(side, strokeSw, false);
-
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
-        scroll.addView(side);
+        strokeHeader(sidebar);
+        swatchFlex(sidebar, strokeSw, false, 2f);
 
         statusView = new TextView(this);
         statusView.setText("Not connected \u2014 tap Connect.");
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         statusView.setTextColor(0xFF9E9E9E);
-        statusView.setPadding(dp(8), dp(2), dp(6), dp(4));
-        statusView.setMaxLines(3);
-
-        sidebar = new LinearLayout(this);
-        sidebar.setOrientation(LinearLayout.VERTICAL);
-        sidebar.setBackgroundColor(0xFF161616);
-        sidebar.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        statusView.setPadding(dp(8), dp(1), dp(6), dp(2));
+        statusView.setMaxLines(2);
         sidebar.addView(statusView);
 
         sidebarW = dp(156);
@@ -485,6 +470,54 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         restoreBtn.setVisibility(uiHidden ? View.VISIBLE : View.GONE);
     }
 
+    // ---- self-update (same mechanism as the launcher) ----
+
+    private void checkForUpdates(final boolean manual) {
+        if (manual) toast("Checking for updates\u2026");
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    final Updater.Info info = Updater.check(MapControllerActivity.this);
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            if (info.newer) showUpdateDialog(info);
+                            else if (manual) toast("Up to date (v" + appVersion() + ")");
+                        }
+                    });
+                } catch (final Exception e) {
+                    if (manual) runOnUiThread(new Runnable() { @Override public void run() { toast("Update check failed: " + e.getMessage()); } });
+                }
+            }
+        }).start();
+    }
+
+    private void showUpdateDialog(final Updater.Info info) {
+        new AlertDialog.Builder(this).setTitle("Update available")
+                .setMessage("Version " + info.versionName + " is available (you have v"
+                        + appVersion() + ").\n\nDownload and install now?")
+                .setPositiveButton("Install", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        toast("Downloading v" + info.versionName + "\u2026");
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                try {
+                                    final File apk = Updater.download(MapControllerActivity.this, info);
+                                    runOnUiThread(new Runnable() { @Override public void run() { Updater.install(MapControllerActivity.this, apk); } });
+                                } catch (final Exception e) {
+                                    runOnUiThread(new Runnable() { @Override public void run() { toast("Download failed: " + e.getMessage()); } });
+                                }
+                            }
+                        }).start();
+                    }
+                })
+                .setNegativeButton("Later", null).show();
+    }
+
+    private String appVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
+        catch (Exception e) { return "?"; }
+    }
+
     private void showSettings() {
         final android.widget.CheckBox cb = new android.widget.CheckBox(this);
         cb.setText("  Pen pressure (S-Pen / stylus)");
@@ -510,7 +543,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         tv.setText(t);
         tv.setTextColor(0xFF8A8A8A);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setPadding(dp(10), dp(10), dp(8), dp(3));
+        tv.setPadding(dp(10), dp(6), dp(8), dp(2));
         p.addView(tv);
     }
 
@@ -518,7 +551,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(10), dp(10), dp(3));
+        row.setPadding(dp(10), dp(6), dp(10), dp(2));
         TextView tv = new TextView(this);
         tv.setText("Fill");
         tv.setTextColor(0xFF8A8A8A);
@@ -539,7 +572,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(10), dp(6), dp(3));
+        row.setPadding(dp(10), dp(6), dp(6), dp(2));
         TextView tv = new TextView(this);
         tv.setText("Stroke");
         tv.setTextColor(0xFF8A8A8A);
@@ -601,8 +634,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private float fixX, fixY;
         private float bMinX, bMinY, bMaxX, bMaxY;
         private final ArrayList<Float> penPts = new ArrayList<>();
-        private float curPressure = 1f, sumPressure;
-        private int pressCount;
+        private final ArrayList<Float> penWid = new ArrayList<>();
+        private float curPressure = 1f;
 
         private float zoom = 1f, panX = 0f, panY = 0f;
         private ScaleGestureDetector scaleDet;
@@ -724,16 +757,27 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private final android.graphics.Path livePath = new android.graphics.Path();
 
         private void drawLivePen(Canvas c) {
-            livePath.reset();
-            for (int i = 0; i + 1 < penPts.size(); i += 2) {
-                float x = area.left + penPts.get(i) * area.width();
-                float y = area.top + penPts.get(i + 1) * area.height();
-                if (i == 0) livePath.moveTo(x, y); else livePath.lineTo(x, y);
-            }
             sp.setStyle(Paint.Style.STROKE);
             sp.setColor(currentColor());
-            sp.setStrokeWidth(Math.max(1f, penW() * density));
-            c.drawPath(livePath, sp);
+            if (penPressure && penWid.size() * 2 >= penPts.size() && penPts.size() >= 4) {
+                // variable width: one segment at a time, mean of endpoint widths
+                for (int i = 0; i + 3 < penPts.size(); i += 2) {
+                    int k = i / 2;
+                    float seg = (penWid.get(k) + penWid.get(k + 1)) * 0.5f;
+                    sp.setStrokeWidth(Math.max(1f, seg * density));
+                    c.drawLine(area.left + penPts.get(i) * area.width(), area.top + penPts.get(i + 1) * area.height(),
+                               area.left + penPts.get(i + 2) * area.width(), area.top + penPts.get(i + 3) * area.height(), sp);
+                }
+            } else {
+                livePath.reset();
+                for (int i = 0; i + 1 < penPts.size(); i += 2) {
+                    float x = area.left + penPts.get(i) * area.width();
+                    float y = area.top + penPts.get(i + 1) * area.height();
+                    if (i == 0) livePath.moveTo(x, y); else livePath.lineTo(x, y);
+                }
+                sp.setStrokeWidth(Math.max(1f, penW() * density));
+                c.drawPath(livePath, sp);
+            }
         }
 
         private float penW() {
@@ -820,7 +864,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         private void cancelGesture() {
             if (gesture == 1 && sel >= 0 && sel < scene.size()) { scene.remove(sel); setSel(-1); commit(); }
-            if (gesture == 4) { penPts.clear(); wire("UP"); }
+            if (gesture == 4) { penPts.clear(); penWid.clear(); wire("UP"); }
             gesture = 0; startPts = null; invalidate();
         }
 
@@ -841,7 +885,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             sx = nx; sy = ny;
             if (tool == PEN) {
                 gesture = 4; penPts.clear(); penPts.add(nx); penPts.add(ny);
-                sumPressure = curPressure; pressCount = 1;
+                penWid.clear(); penWid.add(penW());
                 wire(fmt("DN %s %s %s %s", Integer.toHexString(currentColor()), f(penW()), f(nx), f(ny)));
                 invalidate();
                 return;
@@ -870,7 +914,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     float lx = penPts.get(n - 2), ly = penPts.get(n - 1);
                     if (Math.abs(nx - lx) + Math.abs(ny - ly) > 0.004f) {
                         penPts.add(nx); penPts.add(ny);
-                        sumPressure += curPressure; pressCount++;
+                        penWid.add(penW());
                         wire(fmt("MV %s %s", f(nx), f(ny)));
                         invalidate();
                     }
@@ -892,10 +936,13 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 float[] p = new float[penPts.size() < 4 ? 4 : penPts.size()];
                 for (int i = 0; i < penPts.size(); i++) p[i] = penPts.get(i);
                 if (penPts.size() < 4) { p[0] = penPts.get(0); p[1] = penPts.get(1); p[2] = p[0] + 0.001f; p[3] = p[1]; }
-                float avg = sumPressure / Math.max(1, pressCount);
-                if (avg < 0.15f) avg = 0.15f; if (avg > 1.6f) avg = 1.6f;
-                float w = penPressure ? strokeDp * avg : strokeDp;
-                scene.add(new Shape('P', currentColor(), false, 0, w, p));
+                Shape ps = new Shape('P', currentColor(), false, 0, strokeDp, p);
+                if (penPressure && penWid.size() >= 2) {
+                    float[] wv = new float[p.length / 2];
+                    for (int i = 0; i < wv.length; i++) wv[i] = penWid.get(Math.min(i, penWid.size() - 1));
+                    ps.widths = wv;
+                }
+                scene.add(ps);
                 commit();
                 wire("UP");
             } else if (gesture == 5) {
@@ -1055,9 +1102,9 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
         b.setTextColor(BTN_FG);
         b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
-        lp.setMargins(dp(3), 0, 0, 0);
+        // weight 1 so the buttons stretch to share the whole top-bar width
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        lp.setMargins(dp(2), 0, dp(2), 0);
         b.setLayoutParams(lp);
         parent.addView(b);
         return b;
@@ -1071,6 +1118,68 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         lp.setMargins(dp(6), 0, dp(2), 0);
         v.setLayoutParams(lp);
         parent.addView(v);
+    }
+
+    /** A flexible grid column container that takes a weighted share of the sidebar height. */
+    private LinearLayout flexCol(LinearLayout parent, float weight) {
+        LinearLayout g = new LinearLayout(this);
+        g.setOrientation(LinearLayout.VERTICAL);
+        g.setPadding(dp(6), 0, dp(6), 0);
+        parent.addView(g, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, weight));
+        return g;
+    }
+
+    /** A grid row that shares its column's height equally. */
+    private LinearLayout flexRow(LinearLayout container) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        container.addView(r, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        return r;
+    }
+
+    private void flexSpacer(LinearLayout row) {
+        View v = new View(this);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        v.setLayoutParams(lp);
+        row.addView(v);
+    }
+
+    /** A tool icon cell that fills its weighted slot (responsive to the sidebar width). */
+    private Button iconToolCell(LinearLayout row, String[] icon, final String label, final int t) {
+        Button b = new Button(this);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
+        b.setPadding(0, 0, 0, 0);
+        b.setGravity(Gravity.CENTER);
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setTool(t); } });
+        b.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) { toast(label); return true; } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        b.setLayoutParams(lp);
+        row.addView(b);
+        return b;
+    }
+
+    /** The 8-colour palette as a responsive 4-column grid that fills its weighted height. */
+    private void swatchFlex(LinearLayout parent, final View[] arr, final boolean isFill, float weight) {
+        LinearLayout g = flexCol(parent, weight);
+        LinearLayout row = null;
+        for (int i = 0; i < PALETTE.length; i++) {
+            if (i % 4 == 0) row = flexRow(g);
+            final int idx = i;
+            View sw = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            sw.setLayoutParams(lp);
+            sw.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { if (isFill) selectFill(idx); else selectStroke(idx); }
+            });
+            arr[i] = sw;
+            row.addView(sw);
+        }
     }
 
     /** A fixed-size tool icon, laid out in a wrapping grid like the colour swatches. */

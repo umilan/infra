@@ -24,8 +24,9 @@ public class Shape {
     public int stroke;       // ARGB
     public boolean hasFill;
     public int fill;         // ARGB (used when hasFill)
-    public float wDp;        // stroke width, dp
+    public float wDp;        // stroke width, dp (base; also the fallback width)
     public float[] pts;      // normalised 0..1; R/O/L use [x1,y1,x2,y2]
+    public float[] widths;   // 'P' only, optional: per-point width in dp (pressure)
 
     public Shape() {}
 
@@ -48,7 +49,11 @@ public class Shape {
 
     public float[] copyPts() { return pts.clone(); }
 
-    public Shape copy() { return new Shape(type, stroke, hasFill, fill, wDp, pts.clone()); }
+    public Shape copy() {
+        Shape s = new Shape(type, stroke, hasFill, fill, wDp, pts.clone());
+        if (widths != null) s.widths = widths.clone();
+        return s;
+    }
 
     public void translateFrom(float[] src, float dx, float dy) {
         for (int i = 0; i < pts.length; i += 2) { pts[i] = src[i] + dx; pts[i + 1] = src[i + 1] + dy; }
@@ -75,12 +80,24 @@ public class Shape {
         sp.setStrokeWidth(Math.max(1f, wDp * density));
         switch (type) {
             case 'P': {
-                Path path = new Path();
-                for (int i = 0; i + 1 < pts.length; i += 2) {
-                    float x = ox + pts[i] * w, y = oy + pts[i + 1] * h;
-                    if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                int np = pts.length / 2;
+                if (widths != null && widths.length >= np && np >= 2) {
+                    // variable width: stroke each segment with the mean of its endpoint widths
+                    for (int i = 0; i + 3 < pts.length; i += 2) {
+                        int k = i / 2;
+                        float seg = (widths[k] + widths[k + 1]) * 0.5f;
+                        sp.setStrokeWidth(Math.max(1f, seg * density));
+                        c.drawLine(ox + pts[i] * w, oy + pts[i + 1] * h,
+                                   ox + pts[i + 2] * w, oy + pts[i + 3] * h, sp);
+                    }
+                } else {
+                    Path path = new Path();
+                    for (int i = 0; i + 1 < pts.length; i += 2) {
+                        float x = ox + pts[i] * w, y = oy + pts[i + 1] * h;
+                        if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+                    }
+                    c.drawPath(path, sp);
                 }
-                c.drawPath(path, sp);
                 break;
             }
             case 'L':
@@ -118,6 +135,10 @@ public class Shape {
           .append(hasFill ? Integer.toHexString(fill) : "-").append(':')
           .append(f(wDp)).append(':');
         for (int i = 0; i < pts.length; i++) { if (i > 0) sb.append(','); sb.append(f(pts[i])); }
+        if (type == 'P' && widths != null && widths.length > 0) {
+            sb.append(':');
+            for (int i = 0; i < widths.length; i++) { if (i > 0) sb.append(','); sb.append(f(widths[i])); }
+        }
     }
 
     public static List<Shape> decodeScene(String line) {
@@ -137,6 +158,12 @@ public class Shape {
                 float[] p = new float[cs.length];
                 for (int i = 0; i < cs.length; i++) p[i] = Float.parseFloat(cs[i]);
                 s.pts = p;
+                if (s.type == 'P' && fd.length >= 6) {
+                    String[] ws = fd[5].split(",");
+                    float[] wv = new float[ws.length];
+                    for (int i = 0; i < ws.length; i++) wv[i] = Float.parseFloat(ws[i]);
+                    s.widths = wv;
+                }
                 if (p.length >= 2) out.add(s);
             } catch (Exception ignore) {}
         }
