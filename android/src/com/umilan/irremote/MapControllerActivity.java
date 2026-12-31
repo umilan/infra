@@ -65,7 +65,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private int tool = PEN;
 
     private TextView statusView;
-    private Button connectBtn, frameBtn, colorBtn, fillBtn, widthBtn, restoreBtn;
+    private Button connectBtn, webBtn, frameBtn, colorBtn, fillBtn, widthBtn, restoreBtn;
+    private WebServer web;
     private final Button[] toolBtns = new Button[5];
     private LinearLayout sidebar, selGroup;
     private boolean frameOn, uiHidden;
@@ -88,6 +89,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         // connection + view
         connectBtn = sideButton(side, "\uD83D\uDD17 Connect", click(new Runnable() { public void run() { pickDevice(); } }));
+        webBtn = sideButton(side, "\uD83C\uDF10 Web", click(new Runnable() { public void run() { toggleWeb(); } }));
         frameBtn = sideButton(side, "\u26F6 Frame", click(new Runnable() { public void run() { toggleFrame(); } }));
         sideButton(side, "\uD83D\uDCF7 Calib", click(new Runnable() { public void run() { takePhoto(); } }))
             .setOnLongClickListener(new View.OnLongClickListener() {
@@ -179,6 +181,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override protected void onDestroy() {
         super.onDestroy();
         if (link != null) { link.close(); link = null; }
+        if (web != null) { web.close(); web = null; }
     }
 
     // ---- connect ----------------------------------------------------------
@@ -283,11 +286,22 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     void sendSceneNow() {
         lastSceneSend = SystemClock.uptimeMillis();
-        if (connected && link != null) link.send(Shape.encodeScene(pad.scene));
+        String scene = Shape.encodeScene(pad.scene);
+        if (connected && link != null) link.send(scene);
+        if (web != null) {
+            web.broadcast(scene);
+            web.setSnapshot(new String[]{ "FRAME " + (frameOn ? "1" : "0"), scene });
+        }
     }
 
     void sendSceneThrottled() {
         if (SystemClock.uptimeMillis() - lastSceneSend >= 90) sendSceneNow();
+    }
+
+    /** Send one wire line to every active destination (Bluetooth projector + web receivers). */
+    private void wire(String line) {
+        if (connected && link != null) link.send(line);
+        if (web != null) web.broadcast(line);
     }
 
     /** Push to projector AND record an undo point (for discrete, committed edits). */
@@ -318,7 +332,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         frameOn = !frameOn;
         frameBtn.setText(frameOn ? "\u26F6 Frame \u2713" : "\u26F6 Frame");
         pad.setFrame(frameOn);
-        if (connected) link.send("FRAME " + (frameOn ? "1" : "0"));
+        wire("FRAME " + (frameOn ? "1" : "0"));
+        updateWebSnapshot();
     }
 
     private void doClear() {
@@ -327,10 +342,37 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 .setPositiveButton("Clear", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         pad.clearAll();
-                        if (connected) link.send("CLR");
+                        wire("CLR");
                     }
                 })
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    private void toggleWeb() {
+        if (web != null) {
+            web.close(); web = null;
+            setBtnColor(webBtn, BTN_BG); webBtn.setTextColor(BTN_FG);
+            statusView.setText("Web receiver stopped.");
+            return;
+        }
+        try {
+            web = WebServer.start();
+            updateWebSnapshot();
+            setBtnColor(webBtn, 0xFF2E7D32); webBtn.setTextColor(Color.WHITE);
+            final String u = web.url();
+            statusView.setText("Web: " + u);
+            new AlertDialog.Builder(this).setTitle("Web receiver running")
+                    .setMessage("Open this in any browser on the same Wi\u2011Fi:\n\n" + u
+                            + "\n\nIt shows a live, receive\u2011only view of your drawing. Leave this screen open while projecting.")
+                    .setPositiveButton("OK", null).show();
+        } catch (Exception e) {
+            web = null;
+            toast("Could not start web server: " + e.getMessage());
+        }
+    }
+
+    private void updateWebSnapshot() {
+        if (web != null) web.setSnapshot(new String[]{ "FRAME " + (frameOn ? "1" : "0"), Shape.encodeScene(pad.scene) });
     }
 
     private void setTool(int t) { tool = t; highlightTool(); }
@@ -619,7 +661,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         private void cancelGesture() {
             if (gesture == 1 && sel >= 0 && sel < scene.size()) { scene.remove(sel); setSel(-1); commit(); }
-            if (gesture == 4) { penPts.clear(); if (connected) link.send("UP"); }
+            if (gesture == 4) { penPts.clear(); wire("UP"); }
             gesture = 0; startPts = null; invalidate();
         }
 
@@ -639,7 +681,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             sx = nx; sy = ny;
             if (tool == PEN) {
                 gesture = 4; penPts.clear(); penPts.add(nx); penPts.add(ny);
-                if (connected) link.send(fmt("DN %s %s %s %s", Integer.toHexString(currentColor()), f(strokeDp), f(nx), f(ny)));
+                wire(fmt("DN %s %s %s %s", Integer.toHexString(currentColor()), f(strokeDp), f(nx), f(ny)));
                 return;
             }
             if (tool == SELECT) {
@@ -665,7 +707,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     float lx = penPts.get(n - 2), ly = penPts.get(n - 1);
                     if (Math.abs(nx - lx) + Math.abs(ny - ly) > 0.004f) {
                         penPts.add(nx); penPts.add(ny);
-                        if (connected) link.send(fmt("MV %s %s", f(nx), f(ny)));
+                        wire(fmt("MV %s %s", f(nx), f(ny)));
                         invalidate();
                     }
                     return;
@@ -687,7 +729,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 if (penPts.size() < 4) { p[0] = penPts.get(0); p[1] = penPts.get(1); p[2] = p[0] + 0.001f; p[3] = p[1]; }
                 scene.add(new Shape('P', currentColor(), false, 0, strokeDp, p));
                 commit();
-                if (connected) link.send("UP");
+                wire("UP");
             } else if (gesture == 1) {
                 Shape s = scene.get(sel);
                 if (Math.abs(s.pts[2] - s.pts[0]) < 0.01f && Math.abs(s.pts[3] - s.pts[1]) < 0.01f) { scene.remove(sel); setSel(-1); }
