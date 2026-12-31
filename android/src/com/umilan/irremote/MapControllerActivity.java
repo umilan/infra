@@ -13,7 +13,10 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -23,8 +26,11 @@ import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -32,106 +38,124 @@ import java.util.ArrayList;
 import java.util.Locale;
 
 /**
- * Controller role (M3): full shape editor that streams a scene to the projector
- * over Bluetooth.
- *
- * Tools: Pen (freehand), Rect, Oval, Line, Select (move / resize / reorder).
- * Style: colour palette, fill on/off. Selection: bring to Front / send to Back /
- * Delete (= z-order layering). The reference photo (M2) is perspective-rectified
- * under the drawing area so shapes land precisely on the wall.
- *
- * Pen streams a live overlay (DN/MV/UP) for responsiveness; every committed
- * change re-sends the whole scene (SCENE|...), which the projector renders.
+ * Controller role (M3 + UX): shape editor that streams a scene to the projector
+ * over Bluetooth. Tools: Pen / Rect / Oval / Line / Select. Style: colour
+ * dropdown, fill on/off, stroke width. Edit: move/resize, z-order (front/back),
+ * delete, undo/redo, clear. View: pinch-zoom + two-finger pan, Fit, Hide UI.
+ * Reference photo (M2) is perspective-rectified under the drawing area.
  */
 public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private static final int REQ_ENABLE_BT = 10, REQ_PHOTO = 11, REQ_CALIB = 12;
-
     private static final int PEN = 0, RECT = 1, OVAL = 2, LINE = 3, SELECT = 4;
 
     private static final int[] PALETTE = {
             0xFFFFFFFF, 0xFFFF1744, 0xFF00E676, 0xFF2979FF,
             0xFFFFEA00, 0xFF00E5FF, 0xFFE040FB, 0xFFFF6D00
     };
+    private static final int[] WIDTHS = {2, 4, 6, 10, 16};
 
     private BtLink link;
     private boolean connected;
     private int colorIdx = 1;
     private boolean fillOn;
-    private float strokeDp = 3f;
+    private int widthIdx = 1;
+    private float strokeDp = WIDTHS[1];
     private int tool = PEN;
 
     private TextView statusView;
-    private Button connectBtn, frameBtn, colorBtn, fillBtn;
+    private Button connectBtn, frameBtn, colorBtn, fillBtn, widthBtn, restoreBtn;
     private final Button[] toolBtns = new Button[5];
-    private LinearLayout selRow;
-    private boolean frameOn;
+    private LinearLayout row1, row2, row3, selRow;
+    private boolean frameOn, uiHidden;
     private long lastSceneSend;
     private Pad pad;
+
+    private final ArrayList<ArrayList<Shape>> history = new ArrayList<>();
+    private int histIdx = -1;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setTitle("Mapping controller");
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
 
-        // row 1: connection + scene
-        LinearLayout row1 = row();
-        connectBtn = barButton(row1, "Connect", new View.OnClickListener() {
-            @Override public void onClick(View v) { pickDevice(); } });
-        frameBtn = barButton(row1, "Frame", new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleFrame(); } });
-        barButton(row1, "Calib", new View.OnClickListener() {
-            @Override public void onClick(View v) { takePhoto(); } })
+        // row 1: connection + view
+        row1 = row();
+        connectBtn = barButton(row1, "\uD83D\uDD17 Connect", click(new Runnable() { public void run() { pickDevice(); } }));
+        frameBtn = barButton(row1, "\u26F6 Frame", click(new Runnable() { public void run() { toggleFrame(); } }));
+        barButton(row1, "\uD83D\uDCF7 Calib", click(new Runnable() { public void run() { takePhoto(); } }))
             .setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
-        barButton(row1, "Clear", new View.OnClickListener() {
-            @Override public void onClick(View v) { doClear(); } });
-        barButton(row1, "Fit", new View.OnClickListener() {
-            @Override public void onClick(View v) { pad.resetView(); } });
-        root.addView(row1);
+        barButton(row1, "\u2922 Fit", click(new Runnable() { public void run() { pad.resetView(); } }));
+        barButton(row1, "\uD83D\uDE48 Hide UI", click(new Runnable() { public void run() { toggleHideUi(); } }));
+        col.addView(row1);
 
         // row 2: tools + style
-        LinearLayout row2 = row();
-        toolBtns[PEN]    = toolButton(row2, "Pen", PEN);
-        toolBtns[RECT]   = toolButton(row2, "Rect", RECT);
-        toolBtns[OVAL]   = toolButton(row2, "Oval", OVAL);
-        toolBtns[LINE]   = toolButton(row2, "Line", LINE);
-        toolBtns[SELECT] = toolButton(row2, "Select", SELECT);
-        colorBtn = barButton(row2, "Color", new View.OnClickListener() {
-            @Override public void onClick(View v) { cycleColor(); } });
-        fillBtn = barButton(row2, "Fill off", new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleFill(); } });
-        root.addView(row2);
+        row2 = row();
+        toolBtns[PEN]    = toolButton(row2, "\u270F Pen", PEN);
+        toolBtns[RECT]   = toolButton(row2, "\u25AD Rect", RECT);
+        toolBtns[OVAL]   = toolButton(row2, "\u25EF Oval", OVAL);
+        toolBtns[LINE]   = toolButton(row2, "\u2571 Line", LINE);
+        toolBtns[SELECT] = toolButton(row2, "\u2316 Select", SELECT);
+        colorBtn = barButton(row2, "\uD83C\uDFA8 Color", new View.OnClickListener() {
+            @Override public void onClick(View v) { showColorPicker(v); } });
+        fillBtn = barButton(row2, "\u25B1 Fill", click(new Runnable() { public void run() { toggleFill(); } }));
+        col.addView(row2);
 
-        // row 3: selection actions (shown only when something is selected)
+        // row 3: edit + scene ops
+        row3 = row();
+        barButton(row3, "\u21B6 Undo", click(new Runnable() { public void run() { undo(); } }));
+        barButton(row3, "\u21B7 Redo", click(new Runnable() { public void run() { redo(); } }));
+        widthBtn = barButton(row3, "\u2501 4", click(new Runnable() { public void run() { cycleWidth(); } }));
+        barButton(row3, "\uD83D\uDDD1 Clear", click(new Runnable() { public void run() { doClear(); } }));
+        col.addView(row3);
+
+        // row 4: selection actions (shown only when something is selected)
         selRow = row();
-        barButton(selRow, "To front", new View.OnClickListener() {
-            @Override public void onClick(View v) { pad.bringSelFront(); } });
-        barButton(selRow, "To back", new View.OnClickListener() {
-            @Override public void onClick(View v) { pad.sendSelBack(); } });
-        barButton(selRow, "Delete", new View.OnClickListener() {
-            @Override public void onClick(View v) { pad.deleteSelected(); } });
+        barButton(selRow, "\u2B06 To front", click(new Runnable() { public void run() { pad.bringSelFront(); } }));
+        barButton(selRow, "\u2B07 To back", click(new Runnable() { public void run() { pad.sendSelBack(); } }));
+        barButton(selRow, "\u2716 Delete", click(new Runnable() { public void run() { pad.deleteSelected(); } }));
         selRow.setVisibility(View.GONE);
-        root.addView(selRow);
+        col.addView(selRow);
 
         statusView = new TextView(this);
         statusView.setText("Not connected. Pair in Bluetooth settings, then Connect.");
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         statusView.setTextColor(0xFF616161);
         statusView.setPadding(dp(10), 0, dp(10), dp(2));
-        root.addView(statusView);
+        col.addView(statusView);
 
         pad = new Pad(this);
         pad.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-        root.addView(pad);
+        col.addView(pad);
 
-        setContentView(root);
+        // floating restore button, visible only while the UI is hidden
+        restoreBtn = new Button(this);
+        restoreBtn.setText("\u2630");
+        restoreBtn.setAllCaps(false);
+        restoreBtn.setVisibility(View.GONE);
+        restoreBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleHideUi(); } });
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        rlp.gravity = Gravity.TOP | Gravity.END;
+        rlp.setMargins(0, dp(8), dp(8), 0);
+        restoreBtn.setLayoutParams(rlp);
+
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(col, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        frame.addView(restoreBtn);
+        setContentView(frame);
+
         applyColorSwatch();
         highlightTool();
+        recordHistory();   // initial empty state
     }
 
     @Override protected void onDestroy() {
@@ -213,6 +237,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override public void onConnected(String remoteName) {
         connected = true;
         statusView.setText("Connected: " + remoteName);
+        connectBtn.getBackground().setColorFilter(0xFF2E7D32, PorterDuff.Mode.MULTIPLY);
+        connectBtn.setTextColor(Color.WHITE);
         frameBtn.setEnabled(true);
         link.send("FRAME " + (frameOn ? "1" : "0"));
         sendSceneNow();
@@ -221,7 +247,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override public void onClosed(String reason) {
         connected = false; link = null;
         statusView.setText("Disconnected (" + reason + "). Tap Connect to retry.");
-        frameBtn.setEnabled(false);
+        connectBtn.getBackground().clearColorFilter();
+        connectBtn.setTextColor(Color.BLACK);
     }
 
     @Override public void onLine(String line) {
@@ -234,7 +261,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         }
     }
 
-    // ---- scene sync -------------------------------------------------------
+    // ---- scene sync + history --------------------------------------------
 
     void sendSceneNow() {
         lastSceneSend = SystemClock.uptimeMillis();
@@ -242,22 +269,50 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     }
 
     void sendSceneThrottled() {
-        long now = SystemClock.uptimeMillis();
-        if (now - lastSceneSend >= 90) sendSceneNow();
+        if (SystemClock.uptimeMillis() - lastSceneSend >= 90) sendSceneNow();
+    }
+
+    /** Push to projector AND record an undo point (for discrete, committed edits). */
+    void commit() { sendSceneNow(); recordHistory(); }
+
+    private void recordHistory() {
+        while (history.size() > histIdx + 1) history.remove(history.size() - 1);
+        ArrayList<Shape> snap = new ArrayList<>();
+        for (Shape s : pad.scene) snap.add(s.copy());
+        history.add(snap); histIdx = history.size() - 1;
+        if (history.size() > 60) { history.remove(0); histIdx--; }
+    }
+
+    private void undo() { if (histIdx > 0) { histIdx--; restoreHistory(); } else { toast("Nothing to undo"); } }
+    private void redo() { if (histIdx < history.size() - 1) { histIdx++; restoreHistory(); } else { toast("Nothing to redo"); } }
+
+    private void restoreHistory() {
+        pad.scene.clear();
+        for (Shape s : history.get(histIdx)) pad.scene.add(s.copy());
+        pad.setSelNone();
+        sendSceneNow();
+        pad.invalidate();
     }
 
     // ---- controls ---------------------------------------------------------
 
     private void toggleFrame() {
         frameOn = !frameOn;
-        frameBtn.setText(frameOn ? "Frame \u2713" : "Frame");
+        frameBtn.setText(frameOn ? "\u26F6 Frame \u2713" : "\u26F6 Frame");
         pad.setFrame(frameOn);
         if (connected) link.send("FRAME " + (frameOn ? "1" : "0"));
     }
 
     private void doClear() {
-        pad.clearAll();
-        if (connected) link.send("CLR");
+        new AlertDialog.Builder(this).setTitle("Clear all?")
+                .setMessage("Remove every shape from the scene?")
+                .setPositiveButton("Clear", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        pad.clearAll();
+                        if (connected) link.send("CLR");
+                    }
+                })
+                .setNegativeButton("Cancel", null).show();
     }
 
     private void setTool(int t) { tool = t; highlightTool(); }
@@ -266,34 +321,78 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         for (int i = 0; i < toolBtns.length; i++) {
             if (toolBtns[i] == null) continue;
             toolBtns[i].getBackground().setColorFilter(
-                    i == tool ? 0xFF1565C0 : 0xFFDDDDDD, android.graphics.PorterDuff.Mode.MULTIPLY);
+                    i == tool ? 0xFF1565C0 : 0xFFDDDDDD, PorterDuff.Mode.MULTIPLY);
             toolBtns[i].setTextColor(i == tool ? Color.WHITE : Color.BLACK);
         }
     }
 
-    private void cycleColor() {
-        colorIdx = (colorIdx + 1) % PALETTE.length;
-        applyColorSwatch();
-        pad.applyColorToSelection();
+    private void showColorPicker(View anchor) {
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.HORIZONTAL);
+        int p = dp(8);
+        grid.setPadding(p, p, p, p);
+        grid.setBackgroundColor(0xFFFFFFFF);
+        final PopupWindow pw = new PopupWindow(grid,
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, true);
+        for (int i = 0; i < PALETTE.length; i++) {
+            final int idx = i;
+            View sw = new View(this);
+            int s = dp(38);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
+            lp.setMargins(dp(4), 0, dp(4), 0);
+            sw.setLayoutParams(lp);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setColor(PALETTE[i]);
+            gd.setCornerRadius(dp(5));
+            gd.setStroke(dp(idx == colorIdx ? 3 : 1), idx == colorIdx ? 0xFF000000 : 0xFFBDBDBD);
+            sw.setBackground(gd);
+            sw.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    colorIdx = idx; applyColorSwatch(); pad.applyColorToSelection(); pw.dismiss();
+                }
+            });
+            grid.addView(sw);
+        }
+        pw.setBackgroundDrawable(new ColorDrawable(0xFFFFFFFF));
+        pw.setElevation(dp(8));
+        pw.showAsDropDown(anchor);
     }
 
     private void applyColorSwatch() {
         int c = PALETTE[colorIdx];
-        colorBtn.getBackground().setColorFilter(c, android.graphics.PorterDuff.Mode.MULTIPLY);
+        colorBtn.getBackground().setColorFilter(c, PorterDuff.Mode.MULTIPLY);
         colorBtn.setTextColor(luminance(c) > 0.6 ? Color.BLACK : Color.WHITE);
     }
 
     private void toggleFill() {
         fillOn = !fillOn;
-        fillBtn.setText(fillOn ? "Fill on" : "Fill off");
+        fillBtn.setText(fillOn ? "\u25B0 Fill" : "\u25B1 Fill");
         pad.applyFillToSelection();
+    }
+
+    private void cycleWidth() {
+        widthIdx = (widthIdx + 1) % WIDTHS.length;
+        strokeDp = WIDTHS[widthIdx];
+        widthBtn.setText("\u2501 " + (int) strokeDp);
+        pad.applyWidthToSelection();
+    }
+
+    private void toggleHideUi() {
+        uiHidden = !uiHidden;
+        int vis = uiHidden ? View.GONE : View.VISIBLE;
+        row1.setVisibility(vis);
+        row2.setVisibility(vis);
+        row3.setVisibility(vis);
+        statusView.setVisibility(vis);
+        selRow.setVisibility(!uiHidden && pad.hasSelection() ? View.VISIBLE : View.GONE);
+        restoreBtn.setVisibility(uiHidden ? View.VISIBLE : View.GONE);
     }
 
     private int currentColor() { return PALETTE[colorIdx]; }
     private int currentFill()  { return (PALETTE[colorIdx] & 0x00FFFFFF) | 0x99000000; }
 
     void onSelectionChanged(boolean has) {
-        selRow.setVisibility(has ? View.VISIBLE : View.GONE);
+        if (!uiHidden) selRow.setVisibility(has ? View.VISIBLE : View.GONE);
     }
 
     // ---- the editor surface ----------------------------------------------
@@ -307,21 +406,18 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private final RectF area = new RectF();
         private final float density;
 
-        // calibration photo
         private Bitmap photo;
         private float[] cornersNorm;
         private final Matrix warp = new Matrix();
         private boolean haveCal;
 
-        // in-progress gesture state
         private int gesture;                 // 0 none, 1 create, 2 move, 3 resize, 4 pen
-        private float[] startPts;            // selected shape pts at gesture start
-        private float sx, sy;                // start touch (normalised)
-        private float fixX, fixY;            // fixed opposite corner (resize)
-        private float bMinX, bMinY, bMaxX, bMaxY;   // start bbox (resize)
+        private float[] startPts;
+        private float sx, sy;
+        private float fixX, fixY;
+        private float bMinX, bMinY, bMaxX, bMaxY;
         private final ArrayList<Float> penPts = new ArrayList<>();
 
-        // local view transform (zoom/pan aid; does NOT change the projected scene)
         private float zoom = 1f, panX = 0f, panY = 0f;
         private ScaleGestureDetector scaleDet;
         private boolean multi, ignoreTouch;
@@ -354,8 +450,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     float fx = d.getFocusX(), fy = d.getFocusY();
                     panX = fx - (fx - panX) * (nz / zoom);
                     panY = fy - (fy - panY) * (nz / zoom);
-                    zoom = nz;
-                    clampPan(); invalidate();
+                    zoom = nz; clampPan(); invalidate();
                     return true;
                 }
             });
@@ -363,8 +458,10 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         void setAspect(float a) { aspect = a; recomputeArea(); invalidate(); }
         void setFrame(boolean on) { showFrame = on; invalidate(); }
+        boolean hasSelection() { return sel >= 0; }
+        void setSelNone() { setSel(-1); }
 
-        void clearAll() { scene.clear(); setSel(-1); invalidate(); }
+        void clearAll() { scene.clear(); setSel(-1); commit(); invalidate(); }
 
         void setCalibration(Bitmap b, float[] corners) { photo = b; cornersNorm = corners; rebuildWarp(); invalidate(); }
         void clearCalibration() { photo = null; cornersNorm = null; haveCal = false; invalidate(); statusView.setText("Calibration cleared."); }
@@ -376,8 +473,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 src[i * 2]     = cornersNorm[i * 2]     * photo.getWidth();
                 src[i * 2 + 1] = cornersNorm[i * 2 + 1] * photo.getHeight();
             }
-            float[] dst = { area.left, area.top, area.right, area.top,
-                            area.right, area.bottom, area.left, area.bottom };
+            float[] dst = { area.left, area.top, area.right, area.top, area.right, area.bottom, area.left, area.bottom };
             warp.reset();
             haveCal = warp.setPolyToPoly(src, 0, dst, 0, 4);
         }
@@ -391,29 +487,30 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             rebuildWarp();
         }
 
-        @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
-            super.onSizeChanged(w, h, ow, oh); recomputeArea();
-        }
+        @Override protected void onSizeChanged(int w, int h, int ow, int oh) { super.onSizeChanged(w, h, ow, oh); recomputeArea(); }
 
-        // ---- z-order + style on the selection ----
+        // ---- z-order / style on selection ----
 
         private void setSel(int i) { sel = i; onSelectionChanged(i >= 0); }
 
-        void bringSelFront() { if (sel < 0) return; Shape s = scene.remove(sel); scene.add(s); setSel(scene.size() - 1); sendSceneNow(); invalidate(); }
-        void sendSelBack()   { if (sel < 0) return; Shape s = scene.remove(sel); scene.add(0, s); setSel(0); sendSceneNow(); invalidate(); }
-        void deleteSelected() { if (sel < 0) return; scene.remove(sel); setSel(-1); sendSceneNow(); invalidate(); }
+        void bringSelFront() { if (sel < 0) return; Shape s = scene.remove(sel); scene.add(s); setSel(scene.size() - 1); commit(); invalidate(); }
+        void sendSelBack()   { if (sel < 0) return; Shape s = scene.remove(sel); scene.add(0, s); setSel(0); commit(); invalidate(); }
+        void deleteSelected() { if (sel < 0) return; scene.remove(sel); setSel(-1); commit(); invalidate(); }
 
         void applyColorToSelection() {
             if (sel < 0) return;
             Shape s = scene.get(sel); s.stroke = currentColor();
             if (s.hasFill) s.fill = currentFill();
-            sendSceneNow(); invalidate();
+            commit(); invalidate();
         }
-
         void applyFillToSelection() {
             if (sel < 0) return;
             Shape s = scene.get(sel); s.hasFill = fillOn; s.fill = currentFill();
-            sendSceneNow(); invalidate();
+            commit(); invalidate();
+        }
+        void applyWidthToSelection() {
+            if (sel < 0) return;
+            scene.get(sel).wDp = strokeDp; commit(); invalidate();
         }
 
         // ---- drawing ----
@@ -422,12 +519,9 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             if (area.width() == 0) recomputeArea();
             c.drawColor(0xFF1C1C1C);
             int vs = c.save();
-            c.translate(panX, panY);
-            c.scale(zoom, zoom);
+            c.translate(panX, panY); c.scale(zoom, zoom);
             c.drawRect(area, bg);
-            if (haveCal && photo != null) {
-                int save = c.save(); c.clipRect(area); c.drawBitmap(photo, warp, img); c.restoreToCount(save);
-            }
+            if (haveCal && photo != null) { int save = c.save(); c.clipRect(area); c.drawBitmap(photo, warp, img); c.restoreToCount(save); }
             for (Shape s : scene) s.draw(c, area.left, area.top, area.width(), area.height(), density, sp, fp);
             c.drawRect(area, framePaint);
             if (showFrame) drawCorners(c);
@@ -454,7 +548,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             c.drawRect(x1 - r, y2 - r, x1 + r, y2 + r, handlePaint);
         }
 
-        // ---- touch ----
+        // ---- touch (zoom/pan + draw) ----
 
         @Override public boolean onTouchEvent(MotionEvent e) {
             scaleDet.onTouchEvent(e);
@@ -463,9 +557,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     multi = false; ignoreTouch = false;
                     startContent(e.getX(0), e.getY(0));
                     return true;
-                case MotionEvent.ACTION_POINTER_DOWN:        // 2nd finger: start pan/zoom
-                    cancelGesture();
-                    multi = true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    cancelGesture(); multi = true;
                     prevFocusX = (e.getX(0) + e.getX(1)) / 2f;
                     prevFocusY = (e.getY(0) + e.getY(1)) / 2f;
                     return true;
@@ -473,8 +566,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     if (multi && e.getPointerCount() >= 2) {
                         float fx = (e.getX(0) + e.getX(1)) / 2f, fy = (e.getY(0) + e.getY(1)) / 2f;
                         panX += fx - prevFocusX; panY += fy - prevFocusY;
-                        prevFocusX = fx; prevFocusY = fy;
-                        clampPan(); invalidate();
+                        prevFocusX = fx; prevFocusY = fy; clampPan(); invalidate();
                     } else if (!multi && !ignoreTouch) {
                         moveContent(e.getX(0), e.getY(0));
                     }
@@ -492,49 +584,41 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             return true;
         }
 
-        // screen px -> content px (undo zoom/pan) -> normalised, then dispatch
         private void startContent(float px, float py) {
             float cx = (px - panX) / zoom, cy = (py - panY) / zoom;
             down(cx, cy, clamp((cx - area.left) / area.width()), clamp((cy - area.top) / area.height()));
         }
-
         private void moveContent(float px, float py) {
             float cx = (px - panX) / zoom, cy = (py - panY) / zoom;
             move(clamp((cx - area.left) / area.width()), clamp((cy - area.top) / area.height()));
         }
 
         private void cancelGesture() {
-            if (gesture == 1 && sel >= 0 && sel < scene.size()) { scene.remove(sel); setSel(-1); sendSceneNow(); }
+            if (gesture == 1 && sel >= 0 && sel < scene.size()) { scene.remove(sel); setSel(-1); commit(); }
             if (gesture == 4) { penPts.clear(); if (connected) link.send("UP"); }
             gesture = 0; startPts = null; invalidate();
         }
 
         void resetView() { zoom = 1f; panX = 0f; panY = 0f; clampPan(); invalidate(); }
-
         private float clampZoom(float z) { return z < 1f ? 1f : (z > 8f ? 8f : z); }
-
         private void clampPan() {
             float vw = getWidth(), vh = getHeight();
             if (vw == 0 || vh == 0) return;
             float aw = area.width() * zoom, ah = area.height() * zoom;
-            if (aw >= vw) {
-                panX = Math.max(vw - area.right * zoom, Math.min(-area.left * zoom, panX));
-            } else { panX = (vw - aw) / 2f - area.left * zoom; }
-            if (ah >= vh) {
-                panY = Math.max(vh - area.bottom * zoom, Math.min(-area.top * zoom, panY));
-            } else { panY = (vh - ah) / 2f - area.top * zoom; }
+            if (aw >= vw) panX = Math.max(vw - area.right * zoom, Math.min(-area.left * zoom, panX));
+            else panX = (vw - aw) / 2f - area.left * zoom;
+            if (ah >= vh) panY = Math.max(vh - area.bottom * zoom, Math.min(-area.top * zoom, panY));
+            else panY = (vh - ah) / 2f - area.top * zoom;
         }
 
         private void down(float px, float py, float nx, float ny) {
             sx = nx; sy = ny;
             if (tool == PEN) {
                 gesture = 4; penPts.clear(); penPts.add(nx); penPts.add(ny);
-                if (connected) link.send(fmt("DN %s %s %s %s",
-                        Integer.toHexString(currentColor()), f(strokeDp), f(nx), f(ny)));
+                if (connected) link.send(fmt("DN %s %s %s %s", Integer.toHexString(currentColor()), f(strokeDp), f(nx), f(ny)));
                 return;
             }
             if (tool == SELECT) {
-                // resize handle on the current selection?
                 if (sel >= 0 && sel < scene.size()) {
                     int corner = handleAt(scene.get(sel), px, py);
                     if (corner >= 0) { beginResize(corner); return; }
@@ -545,17 +629,14 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 invalidate();
                 return;
             }
-            // create a shape
             char type = tool == RECT ? 'R' : tool == OVAL ? 'O' : 'L';
-            Shape s = new Shape(type, currentColor(), fillOn && type != 'L', currentFill(),
-                    strokeDp, new float[]{nx, ny, nx, ny});
-            scene.add(s); setSel(scene.size() - 1); gesture = 1;
-            invalidate();
+            Shape s = new Shape(type, currentColor(), fillOn && type != 'L', currentFill(), strokeDp, new float[]{nx, ny, nx, ny});
+            scene.add(s); setSel(scene.size() - 1); gesture = 1; invalidate();
         }
 
         private void move(float nx, float ny) {
             switch (gesture) {
-                case 4: {   // pen
+                case 4: {
                     int n = penPts.size();
                     float lx = penPts.get(n - 2), ly = penPts.get(n - 1);
                     if (Math.abs(nx - lx) + Math.abs(ny - ly) > 0.004f) {
@@ -565,17 +646,10 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     }
                     return;
                 }
-                case 1: {   // creating rect/oval/line
-                    Shape s = scene.get(sel); s.pts[2] = nx; s.pts[3] = ny;
-                    sendSceneThrottled(); invalidate(); return;
-                }
-                case 2: {   // move
-                    scene.get(sel).translateFrom(startPts, nx - sx, ny - sy);
-                    sendSceneThrottled(); invalidate(); return;
-                }
-                case 3: {   // resize
-                    float x0 = Math.min(fixX, nx), y0 = Math.min(fixY, ny);
-                    float x1 = Math.max(fixX, nx), y1 = Math.max(fixY, ny);
+                case 1: { Shape s = scene.get(sel); s.pts[2] = nx; s.pts[3] = ny; sendSceneThrottled(); invalidate(); return; }
+                case 2: { scene.get(sel).translateFrom(startPts, nx - sx, ny - sy); sendSceneThrottled(); invalidate(); return; }
+                case 3: {
+                    float x0 = Math.min(fixX, nx), y0 = Math.min(fixY, ny), x1 = Math.max(fixX, nx), y1 = Math.max(fixY, ny);
                     scene.get(sel).remapFrom(startPts, bMinX, bMinY, bMaxX, bMaxY, x0, y0, x1, y1);
                     sendSceneThrottled(); invalidate(); return;
                 }
@@ -583,21 +657,19 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         }
 
         private void up() {
-            if (gesture == 4) {               // commit pen
+            if (gesture == 4) {
                 float[] p = new float[penPts.size() < 4 ? 4 : penPts.size()];
                 for (int i = 0; i < penPts.size(); i++) p[i] = penPts.get(i);
                 if (penPts.size() < 4) { p[0] = penPts.get(0); p[1] = penPts.get(1); p[2] = p[0] + 0.001f; p[3] = p[1]; }
                 scene.add(new Shape('P', currentColor(), false, 0, strokeDp, p));
-                sendSceneNow();
+                commit();
                 if (connected) link.send("UP");
-            } else if (gesture == 1) {        // finished a shape; drop if too tiny
+            } else if (gesture == 1) {
                 Shape s = scene.get(sel);
-                if (Math.abs(s.pts[2] - s.pts[0]) < 0.01f && Math.abs(s.pts[3] - s.pts[1]) < 0.01f) {
-                    scene.remove(sel); setSel(-1);
-                }
-                sendSceneNow();
+                if (Math.abs(s.pts[2] - s.pts[0]) < 0.01f && Math.abs(s.pts[3] - s.pts[1]) < 0.01f) { scene.remove(sel); setSel(-1); }
+                commit();
             } else if (gesture == 2 || gesture == 3) {
-                sendSceneNow();
+                commit();
             }
             gesture = 0; startPts = null; invalidate();
         }
@@ -605,12 +677,11 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private void beginResize(int corner) {
             Shape s = scene.get(sel);
             bMinX = s.minX(); bMinY = s.minY(); bMaxX = s.maxX(); bMaxY = s.maxY();
-            // opposite corner stays fixed
             switch (corner) {
-                case 0: fixX = bMaxX; fixY = bMaxY; break;  // dragging TL
-                case 1: fixX = bMinX; fixY = bMaxY; break;  // TR
-                case 2: fixX = bMinX; fixY = bMinY; break;  // BR
-                default: fixX = bMaxX; fixY = bMinY; break; // BL
+                case 0: fixX = bMaxX; fixY = bMaxY; break;
+                case 1: fixX = bMinX; fixY = bMaxY; break;
+                case 2: fixX = bMinX; fixY = bMinY; break;
+                default: fixX = bMaxX; fixY = bMinY; break;
             }
             startPts = s.copyPts(); gesture = 3;
         }
@@ -618,7 +689,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private int handleAt(Shape s, float px, float py) {
             float x1 = area.left + s.minX() * area.width(), y1 = area.top + s.minY() * area.height();
             float x2 = area.left + s.maxX() * area.width(), y2 = area.top + s.maxY() * area.height();
-            float r = 22 * density / zoom;   // keep tap tolerance constant on screen
+            float r = 22 * density / zoom;
             float[][] h = {{x1, y1}, {x2, y1}, {x2, y2}, {x1, y2}};
             for (int i = 0; i < 4; i++) if (Math.abs(px - h[i][0]) < r && Math.abs(py - h[i][1]) < r) return i;
             return -1;
@@ -636,9 +707,13 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private static String fmt(String f, Object... a) { return String.format(Locale.US, f, a); }
     private static String f(float v) { return String.format(Locale.US, "%.5f", v); }
-
     private static double luminance(int c) {
         return (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0;
+    }
+
+    /** Wrap a Runnable as a click listener, to keep the button list terse. */
+    private View.OnClickListener click(final Runnable r) {
+        return new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } };
     }
 
     private LinearLayout row() {
@@ -649,9 +724,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     }
 
     private Button toolButton(LinearLayout parent, String text, final int t) {
-        return barButton(parent, text, new View.OnClickListener() {
-            @Override public void onClick(View v) { setTool(t); }
-        });
+        return barButton(parent, text, new View.OnClickListener() { @Override public void onClick(View v) { setTool(t); } });
     }
 
     private Button barButton(LinearLayout parent, String text, View.OnClickListener l) {
@@ -670,8 +743,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     }
 
     private int dp(int v) {
-        return Math.round(TypedValue.applyDimension(
-                TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
+        return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }

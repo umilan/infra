@@ -48,6 +48,8 @@ public class Shape {
 
     public float[] copyPts() { return pts.clone(); }
 
+    public Shape copy() { return new Shape(type, stroke, hasFill, fill, wDp, pts.clone()); }
+
     public void translateFrom(float[] src, float dx, float dy) {
         for (int i = 0; i < pts.length; i += 2) { pts[i] = src[i] + dx; pts[i + 1] = src[i + 1] + dy; }
     }
