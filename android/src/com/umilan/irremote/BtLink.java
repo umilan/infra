@@ -15,6 +15,7 @@ import java.nio.charset.Charset;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Minimal classic-Bluetooth (RFCOMM / SPP) link for the projection-mapping app.
@@ -38,6 +39,15 @@ public class BtLink {
     private static final String SERVICE_NAME = "ProjMap";
     private static final Charset UTF8 = Charset.forName("UTF-8");
     private static final String POISON = "\u0000__poison__";
+
+    /** Idle keepalive. When no real data is queued we send PING every
+     *  HEARTBEAT_MS; if the peer has silently gone away (half-open RFCOMM link,
+     *  common after Wi-Fi interference or the projector blinking out) the write
+     *  fails within a couple of seconds, which tears the stale link down and lets
+     *  the projector re-listen — otherwise a blocked reader would wait forever
+     *  and the two devices would stay "paired" with no live connection. */
+    private static final String PING = "PING";
+    private static final long HEARTBEAT_MS = 2500;
 
     public interface Listener {
         void onConnected(String remoteName);
@@ -142,6 +152,7 @@ public class BtLink {
             BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream(), UTF8));
             String line;
             while (running && (line = r.readLine()) != null) {
+                if (PING.equals(line)) continue;               // keepalive — not protocol
                 final String ln = line;
                 post(new Runnable() { public void run() { if (running) listener.onLine(ln); } });
             }
@@ -154,7 +165,8 @@ public class BtLink {
     private void writeLoop() {
         try {
             while (running) {
-                String line = outbox.take();
+                String line = outbox.poll(HEARTBEAT_MS, TimeUnit.MILLISECONDS);
+                if (line == null) line = PING;                 // idle -> heartbeat to detect a dead peer
                 if (POISON.equals(line)) break;
                 OutputStream o = out;
                 if (o == null) break;

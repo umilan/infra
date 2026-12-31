@@ -643,7 +643,11 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         info.setPadding(0, dp(12), 0, 0);
         box.addView(info);
 
-        dlg[0] = new AlertDialog.Builder(this).setTitle("Settings").setView(box)
+        // Wrap in a ScrollView so every control is reachable in landscape, where
+        // the dialog is shorter than its content.
+        android.widget.ScrollView scroller = new android.widget.ScrollView(this);
+        scroller.addView(box);
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Settings").setView(scroller)
                 .setPositiveButton("Done", null).create();
         dlg[0].show();
     }
