@@ -21,6 +21,7 @@ import android.provider.MediaStore;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -88,6 +89,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
         barButton(row1, "Clear", new View.OnClickListener() {
             @Override public void onClick(View v) { doClear(); } });
+        barButton(row1, "Fit", new View.OnClickListener() {
+            @Override public void onClick(View v) { pad.resetView(); } });
         root.addView(row1);
 
         // row 2: tools + style
@@ -318,6 +321,12 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private float bMinX, bMinY, bMaxX, bMaxY;   // start bbox (resize)
         private final ArrayList<Float> penPts = new ArrayList<>();
 
+        // local view transform (zoom/pan aid; does NOT change the projected scene)
+        private float zoom = 1f, panX = 0f, panY = 0f;
+        private ScaleGestureDetector scaleDet;
+        private boolean multi, ignoreTouch;
+        private float prevFocusX, prevFocusY;
+
         private final Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint framePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -338,6 +347,18 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             selPaint.setStrokeWidth(2 * density);
             selPaint.setPathEffect(new android.graphics.DashPathEffect(new float[]{8 * density, 6 * density}, 0));
             handlePaint.setStyle(Paint.Style.FILL); handlePaint.setColor(0xFF40C4FF);
+
+            scaleDet = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                @Override public boolean onScale(ScaleGestureDetector d) {
+                    float nz = clampZoom(zoom * d.getScaleFactor());
+                    float fx = d.getFocusX(), fy = d.getFocusY();
+                    panX = fx - (fx - panX) * (nz / zoom);
+                    panY = fy - (fy - panY) * (nz / zoom);
+                    zoom = nz;
+                    clampPan(); invalidate();
+                    return true;
+                }
+            });
         }
 
         void setAspect(float a) { aspect = a; recomputeArea(); invalidate(); }
@@ -400,6 +421,9 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         @Override protected void onDraw(Canvas c) {
             if (area.width() == 0) recomputeArea();
             c.drawColor(0xFF1C1C1C);
+            int vs = c.save();
+            c.translate(panX, panY);
+            c.scale(zoom, zoom);
             c.drawRect(area, bg);
             if (haveCal && photo != null) {
                 int save = c.save(); c.clipRect(area); c.drawBitmap(photo, warp, img); c.restoreToCount(save);
@@ -408,6 +432,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             c.drawRect(area, framePaint);
             if (showFrame) drawCorners(c);
             if (sel >= 0 && sel < scene.size()) drawSelection(scene.get(sel), c);
+            c.restoreToCount(vs);
         }
 
         private void drawCorners(Canvas c) {
@@ -432,15 +457,72 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         // ---- touch ----
 
         @Override public boolean onTouchEvent(MotionEvent e) {
-            float nx = clamp((e.getX() - area.left) / area.width());
-            float ny = clamp((e.getY() - area.top) / area.height());
+            scaleDet.onTouchEvent(e);
             switch (e.getActionMasked()) {
-                case MotionEvent.ACTION_DOWN:   down(e.getX(), e.getY(), nx, ny); return true;
-                case MotionEvent.ACTION_MOVE:   move(nx, ny); return true;
+                case MotionEvent.ACTION_DOWN:
+                    multi = false; ignoreTouch = false;
+                    startContent(e.getX(0), e.getY(0));
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:        // 2nd finger: start pan/zoom
+                    cancelGesture();
+                    multi = true;
+                    prevFocusX = (e.getX(0) + e.getX(1)) / 2f;
+                    prevFocusY = (e.getY(0) + e.getY(1)) / 2f;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (multi && e.getPointerCount() >= 2) {
+                        float fx = (e.getX(0) + e.getX(1)) / 2f, fy = (e.getY(0) + e.getY(1)) / 2f;
+                        panX += fx - prevFocusX; panY += fy - prevFocusY;
+                        prevFocusX = fx; prevFocusY = fy;
+                        clampPan(); invalidate();
+                    } else if (!multi && !ignoreTouch) {
+                        moveContent(e.getX(0), e.getY(0));
+                    }
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP:
+                    if (e.getPointerCount() <= 2) { multi = false; ignoreTouch = true; }
+                    return true;
                 case MotionEvent.ACTION_UP:
-                case MotionEvent.ACTION_CANCEL: up(); return true;
+                    if (!ignoreTouch) up();
+                    multi = false; ignoreTouch = false;
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    cancelGesture(); multi = false; ignoreTouch = false; return true;
             }
-            return super.onTouchEvent(e);
+            return true;
+        }
+
+        // screen px -> content px (undo zoom/pan) -> normalised, then dispatch
+        private void startContent(float px, float py) {
+            float cx = (px - panX) / zoom, cy = (py - panY) / zoom;
+            down(cx, cy, clamp((cx - area.left) / area.width()), clamp((cy - area.top) / area.height()));
+        }
+
+        private void moveContent(float px, float py) {
+            float cx = (px - panX) / zoom, cy = (py - panY) / zoom;
+            move(clamp((cx - area.left) / area.width()), clamp((cy - area.top) / area.height()));
+        }
+
+        private void cancelGesture() {
+            if (gesture == 1 && sel >= 0 && sel < scene.size()) { scene.remove(sel); setSel(-1); sendSceneNow(); }
+            if (gesture == 4) { penPts.clear(); if (connected) link.send("UP"); }
+            gesture = 0; startPts = null; invalidate();
+        }
+
+        void resetView() { zoom = 1f; panX = 0f; panY = 0f; clampPan(); invalidate(); }
+
+        private float clampZoom(float z) { return z < 1f ? 1f : (z > 8f ? 8f : z); }
+
+        private void clampPan() {
+            float vw = getWidth(), vh = getHeight();
+            if (vw == 0 || vh == 0) return;
+            float aw = area.width() * zoom, ah = area.height() * zoom;
+            if (aw >= vw) {
+                panX = Math.max(vw - area.right * zoom, Math.min(-area.left * zoom, panX));
+            } else { panX = (vw - aw) / 2f - area.left * zoom; }
+            if (ah >= vh) {
+                panY = Math.max(vh - area.bottom * zoom, Math.min(-area.top * zoom, panY));
+            } else { panY = (vh - ah) / 2f - area.top * zoom; }
         }
 
         private void down(float px, float py, float nx, float ny) {
@@ -536,7 +618,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private int handleAt(Shape s, float px, float py) {
             float x1 = area.left + s.minX() * area.width(), y1 = area.top + s.minY() * area.height();
             float x2 = area.left + s.maxX() * area.width(), y2 = area.top + s.maxY() * area.height();
-            float r = 22 * density;
+            float r = 22 * density / zoom;   // keep tap tolerance constant on screen
             float[][] h = {{x1, y1}, {x2, y1}, {x2, y2}, {x1, y2}};
             for (int i = 0; i < 4; i++) if (Math.abs(px - h[i][0]) < r && Math.abs(py - h[i][1]) < r) return i;
             return -1;
