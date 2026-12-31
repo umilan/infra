@@ -40,9 +40,9 @@ final class Lucide {
     static final String[] ARROW_UP   = { "M5 3h14", "m18 13-6-6-6 6", "M12 7v14" };
     static final String[] ARROW_DOWN = { "M12 17V3", "m6 11 6 6 6-6", "M19 21H5" };
     // top bar
-    static final String[] FRAME    = { "M22 3H2v18h20V3z", "M2 9h20", "M2 15h20", "M8 3v18", "M16 3v18" };
-    static final String[] MAXIMIZE = { "M8 3H5a2 2 0 0 0-2 2v3", "M21 8V5a2 2 0 0 0-2-2h-3", "M3 16v3a2 2 0 0 0 2 2h3", "M16 21h3a2 2 0 0 0 2-2v-3" };
-    static final String[] EYE_OFF  = { "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49", "M14.084 14.158a3 3 0 0 1-4.242-4.242", "M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143", "m2 2 20 20" };
+    static final String[] FRAME      = { "M22 3H2v18h20V3z", "M2 9h20", "M2 15h20", "M8 3v18", "M16 3v18" };
+    static final String[] MINIMIZE   = { "M8 3v3a2 2 0 0 1-2 2H3", "M21 8h-3a2 2 0 0 1-2-2V3", "M3 16h3a2 2 0 0 1 2 2v3", "M16 21v-3a2 2 0 0 1 2-2h3" };
+    static final String[] FULLSCREEN = { "M3 7V5a2 2 0 0 1 2-2h2", "M17 3h2a2 2 0 0 1 2 2v2", "M21 17v2a2 2 0 0 1-2 2h-2", "M7 21H5a2 2 0 0 1-2-2v-2" };
     static final String[] CAMERA   = { "M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", "M12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z" };
     static final String[] GLOBE    = { "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20z", "M2 12h20", "M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" };
     static final String[] LINK     = { "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" };
@@ -60,7 +60,7 @@ final class Lucide {
             size = Math.round(px);
             paint = new Paint(Paint.ANTI_ALIAS_FLAG);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2f * px / 24f);
+            paint.setStrokeWidth(1.6f * px / 24f);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setStrokeJoin(Paint.Join.ROUND);
             paint.setColor(color);

@@ -66,7 +66,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private boolean penPressure = true;
 
     private TextView statusView, widthValue;
-    private Button connectBtn, webBtn, frameBtn, restoreBtn;
+    private Button connectBtn, webBtn, frameBtn, restoreBtn, fitBtn;
     private android.widget.CheckBox fillCheck;
     private WebServer web;
     private final Button[] toolBtns = new Button[6];
@@ -88,27 +88,40 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         pad = new Pad(this);
 
-        // ---- top action bar (slim): title + scene / view / connection ----
+        // ---- top action bar: view / connection + scene actions (scrolls if wide) ----
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(6), dp(2), dp(6), dp(2));
+
+        frameBtn = iconBar(bar, Lucide.FRAME, "Frame", new Runnable() { public void run() { toggleFrame(); } });
+        fitBtn = iconBar(bar, Lucide.MINIMIZE, "Fit", new Runnable() { public void run() { pad.resetView(); } });
+        iconBar(bar, Lucide.FULLSCREEN, "Hide UI", new Runnable() { public void run() { toggleHideUi(); } });
+        iconBar(bar, Lucide.CAMERA, "Calib", new Runnable() { public void run() { takePhoto(); } })
+            .setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
+        webBtn = iconBar(bar, Lucide.GLOBE, "Web", new Runnable() { public void run() { toggleWeb(); } });
+        connectBtn = iconBar(bar, Lucide.LINK, "Connect", new Runnable() { public void run() { pickDevice(); } });
+        iconBar(bar, Lucide.SETTINGS, "Settings", new Runnable() { public void run() { showSettings(); } });
+        barSep(bar);
+        iconBar(bar, Lucide.UNDO, "Undo", new Runnable() { public void run() { undo(); } });
+        iconBar(bar, Lucide.REDO, "Redo", new Runnable() { public void run() { redo(); } });
+        iconBar(bar, Lucide.X, "Clear", new Runnable() { public void run() { doClear(); } })
+            .setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) { pad.clearAll(); wire("CLR"); toast("Cleared"); return true; } });
+        iconBar(bar, Lucide.ARROW_UP, "Front", new Runnable() { public void run() { pad.bringSelFront(); } });
+        iconBar(bar, Lucide.ARROW_DOWN, "Back", new Runnable() { public void run() { pad.sendSelBack(); } });
+        iconBar(bar, Lucide.TRASH, "Delete", new Runnable() { public void run() { pad.deleteSelected(); } });
+
+        android.widget.HorizontalScrollView hsv = new android.widget.HorizontalScrollView(this);
+        hsv.setHorizontalScrollBarEnabled(false);
+        hsv.addView(bar);
+
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setBackgroundColor(0xFF0A0A0A);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(10), dp(3), dp(5), dp(3));
-        TextView title = new TextView(this);
-        title.setText("Mapping");
-        title.setTextColor(0xFFFFFFFF);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        frameBtn = iconBar(topBar, Lucide.FRAME, "Frame", new Runnable() { public void run() { toggleFrame(); } });
-        iconBar(topBar, Lucide.MAXIMIZE, "Fit", new Runnable() { public void run() { pad.resetView(); } });
-        iconBar(topBar, Lucide.EYE_OFF, "Hide UI", new Runnable() { public void run() { toggleHideUi(); } });
-        iconBar(topBar, Lucide.CAMERA, "Calibrate", new Runnable() { public void run() { takePhoto(); } })
-            .setOnLongClickListener(new View.OnLongClickListener() {
-                @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
-        webBtn = iconBar(topBar, Lucide.GLOBE, "Web receiver", new Runnable() { public void run() { toggleWeb(); } });
-        connectBtn = iconBar(topBar, Lucide.LINK, "Connect", new Runnable() { public void run() { pickDevice(); } });
-        iconBar(topBar, Lucide.SETTINGS, "Settings", new Runnable() { public void run() { showSettings(); } });
+        topBar.addView(hsv, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         // ---- left sidebar: Tools / Fill / Stroke / Actions ----
         LinearLayout side = new LinearLayout(this);
@@ -116,35 +129,24 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         side.setPadding(0, dp(2), 0, dp(10));
 
         sectionLabel(side, "Tools");
-        LinearLayout toolRow = new LinearLayout(this);
-        toolRow.setOrientation(LinearLayout.HORIZONTAL);
-        toolRow.setPadding(dp(8), dp(2), dp(8), dp(2));
-        toolBtns[SELECT] = iconTool(toolRow, Lucide.POINTER, "Select", SELECT);
-        toolBtns[PEN]    = iconTool(toolRow, Lucide.PENCIL,  "Pen", PEN);
-        toolBtns[LINE]   = iconTool(toolRow, Lucide.SLASH,   "Line", LINE);
-        toolBtns[RECT]   = iconTool(toolRow, Lucide.SQUARE,  "Rect", RECT);
-        toolBtns[OVAL]   = iconTool(toolRow, Lucide.CIRCLE,  "Oval", OVAL);
-        toolBtns[ERASER] = iconTool(toolRow, Lucide.ERASER,  "Eraser", ERASER);
-        side.addView(toolRow);
+        final int[] toolIds = { SELECT, PEN, LINE, RECT, OVAL, ERASER };
+        final String[][] toolIcons = { Lucide.POINTER, Lucide.PENCIL, Lucide.SLASH, Lucide.SQUARE, Lucide.CIRCLE, Lucide.ERASER };
+        final String[] toolNames = { "Select", "Pen", "Line", "Rect", "Oval", "Eraser" };
+        LinearLayout tgrid = new LinearLayout(this);
+        tgrid.setOrientation(LinearLayout.VERTICAL);
+        tgrid.setPadding(dp(8), 0, dp(8), dp(2));
+        LinearLayout trow = null;
+        for (int i = 0; i < toolIds.length; i++) {
+            if (i % 4 == 0) { trow = new LinearLayout(this); trow.setOrientation(LinearLayout.HORIZONTAL); tgrid.addView(trow); }
+            toolBtns[toolIds[i]] = iconToolGrid(trow, toolIcons[i], toolNames[i], toolIds[i]);
+        }
+        side.addView(tgrid);
 
         fillHeader(side);
         swatchGrid(side, fillSw, true);
 
         strokeHeader(side);
         swatchGrid(side, strokeSw, false);
-
-        sectionLabel(side, "Actions");
-        LinearLayout a1 = rowH(side);
-        iconAction(a1, Lucide.UNDO, click(new Runnable() { public void run() { undo(); } }));
-        iconAction(a1, Lucide.REDO, click(new Runnable() { public void run() { redo(); } }));
-        // Clear: tap = confirm dialog, long-press = clear immediately (no dialog)
-        Button clearBtn = iconAction(a1, Lucide.X, click(new Runnable() { public void run() { doClear(); } }));
-        clearBtn.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { pad.clearAll(); wire("CLR"); toast("Cleared"); return true; } });
-        LinearLayout a2 = rowH(side);
-        iconAction(a2, Lucide.ARROW_UP, click(new Runnable() { public void run() { pad.bringSelFront(); } }));
-        iconAction(a2, Lucide.ARROW_DOWN, click(new Runnable() { public void run() { pad.sendSelBack(); } }));
-        iconAction(a2, Lucide.TRASH, click(new Runnable() { public void run() { pad.deleteSelected(); } }));
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
@@ -216,6 +218,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         highlightTool();
         refreshSwatches();
+        updateFitEnabled();
         recordHistory();   // initial empty state
     }
 
@@ -417,6 +420,14 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     }
 
     private void setTool(int t) { tool = t; highlightTool(); }
+
+    /** Fit only makes sense once the user has zoomed in; grey it out otherwise. */
+    void updateFitEnabled() {
+        if (fitBtn == null) return;
+        boolean z = pad != null && pad.isZoomed();
+        fitBtn.setEnabled(z);
+        fitBtn.setAlpha(z ? 1f : 0.35f);
+    }
 
     private void highlightTool() {
         for (int i = 0; i < toolBtns.length; i++) {
@@ -626,6 +637,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     panX = fx - (fx - panX) * (nz / zoom);
                     panY = fy - (fy - panY) * (nz / zoom);
                     zoom = nz; clampPan(); invalidate();
+                    updateFitEnabled();
                     return true;
                 }
             });
@@ -812,7 +824,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             gesture = 0; startPts = null; invalidate();
         }
 
-        void resetView() { zoom = 1f; panX = 0f; panY = 0f; clampPan(); invalidate(); }
+        void resetView() { zoom = 1f; panX = 0f; panY = 0f; clampPan(); invalidate(); updateFitEnabled(); }
+        boolean isZoomed() { return zoom > 1.001f; }
         private float clampZoom(float z) { return z < 1f ? 1f : (z > 8f ? 8f : z); }
         private void clampPan() {
             float vw = getWidth(), vh = getHeight();
@@ -1028,54 +1041,51 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         return r;
     }
 
-    /** A slim top-bar icon button; long-press shows its name as a toast. */
-    private Button iconBar(LinearLayout parent, String[] icon, final String label, final Runnable r) {
+    /** A top-bar button: Lucide icon above a tiny text label. */
+    private Button iconBar(LinearLayout parent, String[] icon, String label, final Runnable r) {
         Button b = new Button(this);
         b.setBackground(roundedBg(BTN_BG));
         b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
-        b.setPadding(dp(9), 0, dp(9), 0);
+        b.setPadding(dp(6), dp(2), dp(6), dp(1));
         b.setGravity(Gravity.CENTER);
-        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
+        b.setCompoundDrawablesWithIntrinsicBounds(null, new Lucide.IconDrawable(dp(16), BTN_FG, icon), null, null);
+        b.setCompoundDrawablePadding(dp(1));
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 8);
+        b.setTextColor(BTN_FG);
         b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
-        b.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { toast(label); return true; } });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, dp(32));
+                LinearLayout.LayoutParams.WRAP_CONTENT, dp(40));
         lp.setMargins(dp(3), 0, 0, 0);
         b.setLayoutParams(lp);
         parent.addView(b);
         return b;
     }
 
-    /** An icon-only tool button in the inline Tools row (equal width). */
-    private Button iconTool(LinearLayout row, String[] icon, final String label, final int t) {
+    /** A thin vertical separator between button groups in the top bar. */
+    private void barSep(LinearLayout parent) {
+        View v = new View(this);
+        v.setBackgroundColor(0xFF333333);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(1), dp(26));
+        lp.setMargins(dp(6), 0, dp(2), 0);
+        v.setLayoutParams(lp);
+        parent.addView(v);
+    }
+
+    /** A fixed-size tool icon, laid out in a wrapping grid like the colour swatches. */
+    private Button iconToolGrid(LinearLayout row, String[] icon, final String label, final int t) {
         Button b = new Button(this);
         b.setBackground(roundedBg(BTN_BG));
-        b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
         b.setPadding(0, 0, 0, 0);
         b.setGravity(Gravity.CENTER);
-        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(20), BTN_FG, icon), null, null, null);
+        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
         b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { setTool(t); } });
         b.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) { toast(label); return true; } });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(30), dp(30));
         lp.setMargins(dp(2), dp(2), dp(2), dp(2));
-        b.setLayoutParams(lp);
-        row.addView(b);
-        return b;
-    }
-
-    /** An icon-only action button in an Actions row (equal width). */
-    private Button iconAction(LinearLayout row, String[] icon, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setBackground(roundedBg(BTN_BG));
-        b.setMinWidth(0); b.setMinimumWidth(0);
-        b.setPadding(0, 0, 0, 0);
-        b.setGravity(Gravity.CENTER);
-        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(20), BTN_FG, icon), null, null, null);
-        b.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(42), 1f);
-        lp.setMargins(dp(3), dp(3), dp(3), 0);
         b.setLayoutParams(lp);
         row.addView(b);
         return b;
