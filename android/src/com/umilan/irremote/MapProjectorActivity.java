@@ -65,6 +65,18 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         link = BtLink.serve(this);
     }
 
+    /** R key: tear down a stuck link and relisten. Recovers when the projector
+     *  stops responding without the phone having to leave this screen. */
+    private void restartLink() {
+        if (link != null) { link.close(); link = null; }
+        board.resetTransient();
+        board.setStatus("Restarting Bluetooth\u2026");
+        // small delay so the socket/server fully close before we relisten
+        board.postDelayed(new Runnable() {
+            @Override public void run() { if (resumed && link == null) startServer(); }
+        }, 400);
+    }
+
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemUi();
@@ -76,8 +88,10 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
      *   F    toggle calibration frame
      *   [ ]  projection opacity down / up
      *   /    peel layers one-by-one, 1 per second
+     *   R    restart / reconnect the Bluetooth link (recover from a freeze)
      */
     @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_R) { restartLink(); return true; }
         if (board != null) {
             if (keyCode >= KeyEvent.KEYCODE_1 && keyCode <= KeyEvent.KEYCODE_9) {
                 board.toggleLayer(keyCode - KeyEvent.KEYCODE_1); return true;
@@ -212,6 +226,15 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         void clear() {
             strokes.clear(); scene.clear(); current = null;
             hidden.clear(); stopAnim();
+            invalidate();
+        }
+
+        /** Drop transient view state on a restart, but keep the committed scene
+         *  (the phone resends it on reconnect anyway). */
+        void resetTransient() {
+            strokes.clear(); current = null;
+            hidden.clear(); stopAnim();
+            projAlpha = 255; frameOn = false;
             invalidate();
         }
 

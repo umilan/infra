@@ -89,14 +89,41 @@ public class BtLink {
     }
 
     private void runClient(BluetoothDevice dev) {
+        BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
+        if (a != null) a.cancelDiscovery();                // discovery slows down connect()
+        String last = "failed";
+        // A couple of attempts: cheap projector firmware often rejects the first
+        // SDP-based connect after a freeze, but accepts a retry or the direct
+        // channel-1 fallback.
+        for (int attempt = 0; attempt < 3 && running; attempt++) {
+            try {
+                BluetoothSocket s = dev.createInsecureRfcommSocketToServiceRecord(UUID_SPP);
+                s.connect();                               // blocks
+                setup(s);                                  // returns only once the link closes
+                return;
+            } catch (IOException e) {
+                last = e.getMessage();
+                BluetoothSocket fb = fallbackSocket(dev);  // hidden createInsecureRfcommSocket(1)
+                if (fb != null) {
+                    try { fb.connect(); setup(fb); return; }
+                    catch (IOException e2) { last = "fallback: " + e2.getMessage();
+                        try { fb.close(); } catch (IOException ignore) {} }
+                }
+            }
+            if (!running) break;
+            try { Thread.sleep(500); } catch (InterruptedException ie) { break; }
+        }
+        fail("connect: " + last);
+    }
+
+    /** Hidden-API SPP socket on channel 1 — a last-resort path when SDP lookup
+     *  flakes out on cheap firmware. Returns null if the method isn't available. */
+    private static BluetoothSocket fallbackSocket(BluetoothDevice dev) {
         try {
-            BluetoothAdapter a = BluetoothAdapter.getDefaultAdapter();
-            if (a != null) a.cancelDiscovery();            // discovery slows down connect()
-            BluetoothSocket s = dev.createInsecureRfcommSocketToServiceRecord(UUID_SPP);
-            s.connect();                                   // blocks
-            setup(s);
-        } catch (IOException e) {
-            fail("connect: " + e.getMessage());
+            return (BluetoothSocket) dev.getClass()
+                    .getMethod("createInsecureRfcommSocket", int.class).invoke(dev, 1);
+        } catch (Throwable t) {
+            return null;
         }
     }
 

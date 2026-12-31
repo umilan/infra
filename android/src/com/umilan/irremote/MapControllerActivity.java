@@ -59,7 +59,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private BtLink link;
     private boolean connected;
-    private int strokeIdx = 1, fillIdx = 3;
+    private BluetoothDevice lastDevice;          // for one-tap reconnect / refresh
+    private int strokeIdx = 2, fillIdx = 4;      // red stroke, blue fill (black is now index 1)
     private boolean fillOn = true;
     private boolean syncingFill;   // guards the Fill checkbox while code toggles it
     private int widthIdx = 3;
@@ -269,8 +270,18 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private void connectTo(BluetoothDevice dev) {
         if (link != null) link.close();
+        lastDevice = dev;
         statusView.setText("Connecting to " + dev.getName() + "\u2026");
         link = BtLink.connect(dev, this);
+    }
+
+    /** Reconnect / refresh: drop any current link and connect afresh to the last
+     *  projector (or pick one if none is remembered). Use when the projector froze. */
+    private void reconnect() {
+        if (link != null) { link.close(); link = null; }
+        connected = false;
+        if (lastDevice != null) connectTo(lastDevice);
+        else pickDevice();
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -575,6 +586,10 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 dlg[0].dismiss();
                 if (connected && link != null) link.close(); else pickDevice();
             } }));
+
+        // Reconnect / refresh — recover when the projector freezes or drops out
+        box.addView(dialogButton("Reconnect / refresh projector",
+            new Runnable() { public void run() { dlg[0].dismiss(); reconnect(); } }));
 
         // Check for update
         box.addView(dialogButton("Check for update",
