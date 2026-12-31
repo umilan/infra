@@ -110,6 +110,18 @@ public class MainActivity extends Activity {
             }
         }));
 
+        TextView map = new TextView(this);
+        map.setText("\nProjection mapping");
+        map.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        map.setPadding(0, dp(8), 0, 0);
+        root.addView(map);
+
+        root.addView(makeButton("Projection mapping (Bluetooth paint)", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivity(new android.content.Intent(MainActivity.this, MapActivity.class));
+            }
+        }));
+
         TextView upd = new TextView(this);
         upd.setText("\nUpdates");
         upd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
