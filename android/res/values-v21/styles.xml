@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 21+ (incl. the Note 3 on Android 9): keep the Material look. -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.Light" />
+    <style name="AppThemeNoBar" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>

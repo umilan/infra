@@ -20,6 +20,11 @@ D8="$BT/d8"
 ZIPALIGN="$BT/zipalign"
 APKSIGNER="$BT/apksigner"
 
+# Minimum API from the manifest (keeps d8 desugaring + signing scheme in step so
+# the APK installs on old devices, e.g. budget Android projectors).
+MIN_SDK=$(sed -n 's/.*android:minSdkVersion="\([0-9]*\)".*/\1/p' AndroidManifest.xml)
+[ -n "$MIN_SDK" ] || MIN_SDK=28
+
 OUT=build
 rm -rf "$OUT" && mkdir -p "$OUT/gen" "$OUT/obj" "$OUT/dex"
 
@@ -32,7 +37,7 @@ javac -nowarn -Xlint:-options -source 8 -target 8 -encoding UTF-8 \
       $(find src "$OUT/gen" -name '*.java')
 
 # 3. Dex with d8
-"$D8" --release --min-api 28 --lib "$PLATFORM" \
+"$D8" --release --min-api "$MIN_SDK" --lib "$PLATFORM" \
       --output "$OUT/dex" $(find "$OUT/obj" -name '*.class')
 
 # 4. Package unsigned APK (resources + manifest), then add classes.dex
@@ -50,8 +55,8 @@ if [ ! -f debug.keystore ]; then
         -dname "CN=irremote debug" >/dev/null 2>&1
 fi
 "$APKSIGNER" sign --ks debug.keystore --ks-pass pass:android --ks-key-alias irremote \
-    --min-sdk-version 28 --out irremote.apk "$OUT/aligned.apk"
-"$APKSIGNER" verify --min-sdk-version 28 irremote.apk
+    --min-sdk-version "$MIN_SDK" --out irremote.apk "$OUT/aligned.apk"
+"$APKSIGNER" verify --min-sdk-version "$MIN_SDK" irremote.apk
 
 # 7. Keep a per-version copy (used later by the self-updater / version.json)
 VN=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)

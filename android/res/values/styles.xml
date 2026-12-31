@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base themes for old Android (API 19/20, e.g. budget projectors): Material
+         isn't available there, so fall back to Holo. API 21+ devices override
+         these with Material in res/values-v21/styles.xml. -->
+    <style name="AppTheme" parent="@android:style/Theme.Holo.Light" />
+    <style name="AppThemeNoBar" parent="@android:style/Theme.Holo.NoActionBar" />
+</resources>
