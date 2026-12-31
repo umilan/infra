@@ -185,20 +185,15 @@ public class MapCalibrateActivity extends Activity {
             float lx = R + 12 * density;         // loupe sits top-left, or top-right if handle is there
             float ly = R + 12 * density;
             if (cx[i] < getWidth() * 0.5f) lx = getWidth() - R - 12 * density;
-            // map so the pixel under the handle lands at the loupe centre, magnified
-            shaderM.reset();
-            // view px -> bitmap px
-            float s = bmp.getWidth() / fit.width();
-            shaderM.postTranslate(-fit.left, -fit.top);
-            shaderM.postScale(s, s);
-            // bitmap px -> loupe (centre on handle, zoom)
+            // bitmap pixel currently under the handle
+            float s = bmp.getWidth() / fit.width();   // view px -> bitmap px
             float bxh = (cx[i] - fit.left) * s;
             float byh = (cy[i] - fit.top) * s;
-            Matrix m2 = new Matrix();
-            m2.postTranslate(-bxh, -byh);
-            m2.postScale(zoom, zoom);
-            m2.postTranslate(lx, ly);
-            shaderM.postConcat(m2);
+            // local matrix maps bitmap px -> canvas: handle pixel to the loupe centre, magnified
+            shaderM.reset();
+            shaderM.postTranslate(-bxh, -byh);
+            shaderM.postScale(zoom, zoom);
+            shaderM.postTranslate(lx, ly);
             shader.setLocalMatrix(shaderM);
             c.drawCircle(lx, ly, R, loupeFill);
             c.drawCircle(lx, ly, R, loupeRing);

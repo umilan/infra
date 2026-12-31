@@ -41,6 +41,7 @@
   .row .label { flex: 1; padding: 0; }
   .chk { width: 18px; height: 18px; border: 2px solid #4C8DFF; border-radius: 3px;
     background: #1565C0; color: #fff; font-size: 13px; text-align: center; line-height: 16px; }
+  .chk.off { background: transparent; border-color: #666; }
   .stepbtn { width: 34px; height: 34px; background: #2E2E2E; color: #ECECEC; border-radius: 8px;
     margin: 0 3px; display: flex; align-items: center; justify-content: center; font-size: 14px; }
   .wval { color: #ECECEC; font-size: 14px; padding: 0 6px; min-width: 22px; text-align: center; }
@@ -58,21 +59,18 @@
 <body>
 <div class="screen">
   <div class="topbar">
-    <div class="tbtn on"><svg class="ic" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg><span class="lbl">Select</span></div>
-    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg><span class="lbl">Pen</span></div>
+    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/></svg><span class="lbl">Select</span></div>
+    <div class="tbtn on"><svg class="ic" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg><span class="lbl">Pen</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M22 2 2 22"/></svg><span class="lbl">Line</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/></svg><span class="lbl">Rect</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/></svg><span class="lbl">Oval</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg><span class="lbl">Eraser</span></div>
     <div class="sep"></div>
-    <div class="tbtn on"><svg class="ic" viewBox="0 0 24 24"><path d="M22 3H2v18h20V3z"/><path d="M2 9h20"/><path d="M2 15h20"/><path d="M8 3v18"/><path d="M16 3v18"/></svg><span class="lbl">Frame</span></div>
     <div class="tbtn off"><svg class="ic" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg><span class="lbl">Fit</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg><span class="lbl">Hide UI</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="4"/></svg><span class="lbl">Calib</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg><span class="lbl">Web</span></div>
-    <div class="tbtn green"><svg class="ic" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg><span class="lbl">Connect</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span class="lbl">Settings</span></div>
-    <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg><span class="lbl">Update</span></div>
     <div class="sep"></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg><span class="lbl">Undo</span></div>
     <div class="tbtn"><svg class="ic" viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></svg><span class="lbl">Redo</span></div>
@@ -82,7 +80,7 @@
   <div class="body">
     <div class="side">
       <div class="scroll">
-        <div class="row"><div class="label">Fill</div><div class="chk">✓</div></div>
+        <div class="row"><div class="label">Fill</div><div class="chk off"></div></div>
         <div class="grid">
           <div class="grow">
             <div class="sw" style="background:#fff"></div><div class="sw" style="background:#ff1744"></div>
@@ -109,13 +107,9 @@
           </div>
         </div>
       </div>
-      <div class="label">Selection</div>
-      <div class="actrow">
-        <div class="act"><svg class="ic" viewBox="0 0 24 24"><path d="M5 3h14"/><path d="m18 13-6-6-6 6"/><path d="M12 7v14"/></svg></div>
-        <div class="act"><svg class="ic" viewBox="0 0 24 24"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></svg></div>
-        <div class="act"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg></div>
-      </div>
-      <div class="status">Not connected — tap Connect.</div>
+      <!-- Selection actions are hidden when nothing is selected -->
+      <!-- Pressure toggle: shown only for Pen / Eraser -->
+      <div class="row"><div class="label">Pressure</div><div class="chk">✓</div></div>
     </div>
 
     <div class="handle"></div>

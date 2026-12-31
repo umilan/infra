@@ -68,7 +68,9 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private boolean penPressure = true;
 
     private TextView statusView, widthValue;
-    private Button connectBtn, webBtn, frameBtn, restoreBtn, fitBtn;
+    private Button webBtn, restoreBtn, fitBtn;
+    private LinearLayout selSection, pressureRow;
+    private android.widget.CheckBox pressureCheck;
     private android.widget.CheckBox fillCheck;
     private WebServer web;
     private final Button[] toolBtns = new Button[6];
@@ -105,16 +107,13 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         toolBtns[OVAL]   = iconBar(topBar, Lucide.CIRCLE,  "Oval",   new Runnable() { public void run() { setTool(OVAL); } });
         toolBtns[ERASER] = iconBar(topBar, Lucide.ERASER,  "Eraser", new Runnable() { public void run() { setTool(ERASER); } });
         barSep(topBar);
-        frameBtn = iconBar(topBar, Lucide.FRAME, "Frame", new Runnable() { public void run() { toggleFrame(); } });
         fitBtn = iconBar(topBar, Lucide.MINIMIZE, "Fit", new Runnable() { public void run() { pad.resetView(); } });
         iconBar(topBar, Lucide.FULLSCREEN, "Hide UI", new Runnable() { public void run() { toggleHideUi(); } });
         iconBar(topBar, Lucide.CAMERA, "Calib", new Runnable() { public void run() { takePhoto(); } })
             .setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
         webBtn = iconBar(topBar, Lucide.GLOBE, "Web", new Runnable() { public void run() { toggleWeb(); } });
-        connectBtn = iconBar(topBar, Lucide.LINK, "Connect", new Runnable() { public void run() { pickDevice(); } });
         iconBar(topBar, Lucide.SETTINGS, "Settings", new Runnable() { public void run() { showSettings(); } });
-        iconBar(topBar, Lucide.REFRESH, "Update", new Runnable() { public void run() { checkForUpdates(true); } });
         barSep(topBar);
         iconBar(topBar, Lucide.UNDO, "Undo", new Runnable() { public void run() { undo(); } });
         iconBar(topBar, Lucide.REDO, "Redo", new Runnable() { public void run() { redo(); } });
@@ -136,23 +135,43 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         strokeHeader(sidebar);
         swatchFlex(sidebar, strokeSw, false, 2f);
 
-        // selection actions pinned at the bottom of the sidebar
-        sectionLabel(sidebar, "Selection");
+        // selection actions — only shown while something is selected
+        selSection = new LinearLayout(this);
+        selSection.setOrientation(LinearLayout.VERTICAL);
+        sectionLabel(selSection, "Selection");
         LinearLayout actRow = new LinearLayout(this);
         actRow.setOrientation(LinearLayout.HORIZONTAL);
         actRow.setPadding(dp(6), 0, dp(6), dp(3));
         actionCell(actRow, Lucide.ARROW_UP,   "Front",  new Runnable() { public void run() { pad.bringSelFront(); } });
         actionCell(actRow, Lucide.ARROW_DOWN, "Back",   new Runnable() { public void run() { pad.sendSelBack(); } });
         actionCell(actRow, Lucide.TRASH,      "Delete", new Runnable() { public void run() { pad.deleteSelected(); } });
-        sidebar.addView(actRow);
+        selSection.addView(actRow);
+        selSection.setVisibility(View.GONE);
+        sidebar.addView(selSection);
 
+        // pen-pressure toggle — only shown for the Pen and Eraser tools
+        pressureRow = new LinearLayout(this);
+        pressureRow.setOrientation(LinearLayout.HORIZONTAL);
+        pressureRow.setGravity(Gravity.CENTER_VERTICAL);
+        pressureRow.setPadding(dp(10), dp(4), dp(8), dp(4));
+        pressureCheck = new android.widget.CheckBox(this);
+        pressureCheck.setChecked(penPressure);
+        pressureCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton bv, boolean on) { penPressure = on; }
+        });
+        TextView pl = new TextView(this);
+        pl.setText("Pressure");
+        pl.setTextColor(0xFF8A8A8A);
+        pl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        pressureRow.addView(pl, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        pressureRow.addView(pressureCheck);
+        sidebar.addView(pressureRow);
+
+        // status (connection / web URL) lives in Settings now, not the sidebar
         statusView = new TextView(this);
-        statusView.setText("Not connected \u2014 tap Connect.");
-        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        statusView.setTextColor(0xFF9E9E9E);
-        statusView.setPadding(dp(8), dp(1), dp(6), dp(2));
-        statusView.setMaxLines(2);
-        sidebar.addView(statusView);
+        statusView.setText("Not connected.");
+
+        updatePressureVisible();
 
         sidebarW = dp(156);
         dragHandle = new View(this);
@@ -294,9 +313,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override public void onConnected(String remoteName) {
         connected = true;
         statusView.setText("Connected: " + remoteName);
-        setBtnColor(connectBtn, 0xFF2E7D32);
-        connectBtn.setTextColor(Color.WHITE);
-        frameBtn.setEnabled(true);
+        toast("Connected: " + remoteName);
         link.send("FRAME " + (frameOn ? "1" : "0"));
         sendSceneNow();
     }
@@ -304,8 +321,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override public void onClosed(String reason) {
         connected = false; link = null;
         statusView.setText("Disconnected: " + reason);
-        setBtnColor(connectBtn, BTN_BG);
-        connectBtn.setTextColor(BTN_FG);
+        toast("Disconnected: " + reason);
     }
 
     @Override public void onLine(String line) {
@@ -366,7 +382,6 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private void toggleFrame() {
         frameOn = !frameOn;
-        setBtnColor(frameBtn, frameOn ? 0xFF1565C0 : BTN_BG);
         pad.setFrame(frameOn);
         wire("FRAME " + (frameOn ? "1" : "0"));
         updateWebSnapshot();
@@ -421,6 +436,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             fillOn = false;
         }
         highlightTool();
+        updatePressureVisible();
     }
 
     /** Fit only makes sense once the user has zoomed in; grey it out otherwise. */
@@ -536,18 +552,61 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     }
 
     private void showSettings() {
-        final android.widget.CheckBox cb = new android.widget.CheckBox(this);
-        cb.setText("  Pen pressure (S-Pen / stylus)");
-        cb.setChecked(penPressure);
         int p = dp(16);
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(p, p, p, p);
-        box.addView(cb);
-        new AlertDialog.Builder(this).setTitle("Settings").setView(box)
-                .setPositiveButton("Done", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { penPressure = cb.isChecked(); } })
-                .show();
+        final AlertDialog[] dlg = new AlertDialog[1];
+
+        // Frame guides toggle
+        final android.widget.CheckBox fr = new android.widget.CheckBox(this);
+        fr.setText("  Show frame guides");
+        fr.setChecked(frameOn);
+        fr.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton bv, boolean on) {
+                if (on != frameOn) toggleFrame();
+            }
+        });
+        box.addView(fr);
+
+        // Connect to projector (Bluetooth)
+        box.addView(dialogButton(connected ? "Disconnect projector" : "Connect to projector\u2026",
+            new Runnable() { public void run() {
+                dlg[0].dismiss();
+                if (connected && link != null) link.close(); else pickDevice();
+            } }));
+
+        // Check for update
+        box.addView(dialogButton("Check for update",
+            new Runnable() { public void run() { dlg[0].dismiss(); checkForUpdates(true); } }));
+
+        // Status + web URL (moved here from the sidebar)
+        TextView info = new TextView(this);
+        String webLine = (web != null) ? ("Web: " + web.url()) : "Web receiver: off";
+        info.setText(statusView.getText() + "\n" + webLine + "\nApp v" + appVersion());
+        info.setTextColor(0xFFAAAAAA);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        info.setPadding(0, dp(12), 0, 0);
+        box.addView(info);
+
+        dlg[0] = new AlertDialog.Builder(this).setTitle("Settings").setView(box)
+                .setPositiveButton("Done", null).create();
+        dlg[0].show();
+    }
+
+    /** A full-width button for use inside the Settings dialog. */
+    private Button dialogButton(String text, final Runnable r) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setTextColor(BTN_FG);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(8);
+        b.setLayoutParams(lp);
+        return b;
     }
 
     private int currentColor() { return PALETTE[strokeIdx]; }
@@ -629,7 +688,14 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         parent.addView(rows);
     }
 
-    void onSelectionChanged(boolean has) { /* actions are always visible now */ }
+    void onSelectionChanged(boolean has) {
+        if (selSection != null) selSection.setVisibility(has ? View.VISIBLE : View.GONE);
+    }
+
+    private void updatePressureVisible() {
+        if (pressureRow != null)
+            pressureRow.setVisibility((tool == PEN || tool == ERASER) ? View.VISIBLE : View.GONE);
+    }
 
     // ---- the editor surface ----------------------------------------------
 
@@ -1144,7 +1210,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         b.setPadding(0, 0, 0, 0);
         b.setGravity(Gravity.CENTER);
         b.setBackground(roundedBg(BTN_BG));
-        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(16), BTN_FG, icon), null, null, null);
+        b.setCompoundDrawablePadding(0);
+        b.setCompoundDrawablesWithIntrinsicBounds(null, new Lucide.IconDrawable(dp(16), BTN_FG, icon), null, null);
         b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(34), dp(34));   // swatch-sized square
         lp.setMargins(dp(3), 0, dp(3), 0);
@@ -1259,7 +1326,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         b.setMinWidth(0); b.setMinimumWidth(0); b.setMinHeight(0); b.setMinimumHeight(0);
         b.setPadding(0, 0, 0, 0);
         b.setGravity(Gravity.CENTER);
-        b.setCompoundDrawablesWithIntrinsicBounds(new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null, null);
+        b.setCompoundDrawablePadding(0);
+        b.setCompoundDrawablesWithIntrinsicBounds(null, new Lucide.IconDrawable(dp(18), BTN_FG, icon), null, null);
         b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
         b.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) { toast(label); return true; } });
