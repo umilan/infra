@@ -51,8 +51,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private static final int PEN = 0, RECT = 1, OVAL = 2, LINE = 3, SELECT = 4, ERASER = 5;
 
     private static final int[] PALETTE = {
-            0xFFFFFFFF, 0xFFFF1744, 0xFF00E676, 0xFF2979FF,
-            0xFFFFEA00, 0xFF00E5FF, 0xFFE040FB, 0xFFFF6D00
+            0xFFFFFFFF, 0xFF000000, 0xFFFF1744, 0xFF00E676,
+            0xFF2979FF, 0xFFFFEA00, 0xFF00E5FF, 0xFFE040FB
     };
     private static final int[] WIDTHS = {0, 1, 2, 4, 6, 10, 16};
     private static final int BTN_BG = 0xFF2E2E2E, BTN_FG = 0xFFECECEC;
@@ -579,6 +579,10 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         // Check for update
         box.addView(dialogButton("Check for update",
             new Runnable() { public void run() { dlg[0].dismiss(); checkForUpdates(true); } }));
+
+        // Clear the calibration reference image
+        box.addView(dialogButton("Clear calibration image",
+            new Runnable() { public void run() { dlg[0].dismiss(); pad.clearCalibration(); } }));
 
         // Reference image <-> drawing opacity (crossfade). Centre = both fully
         // visible; drag toward Image to fade the drawing, toward Drawing to fade

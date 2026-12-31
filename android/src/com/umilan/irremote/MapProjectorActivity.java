@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -67,6 +68,35 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
     @Override public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus) hideSystemUi();
+    }
+
+    /**
+     * Projector-side keyboard shortcuts (air-mouse / USB keyboard / remote):
+     *   1-9  show/hide layer n        0  show/hide all layers
+     *   F    toggle calibration frame
+     *   [ ]  projection opacity down / up
+     *   /    peel layers one-by-one, 1 per second
+     */
+    @Override public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (board != null) {
+            if (keyCode >= KeyEvent.KEYCODE_1 && keyCode <= KeyEvent.KEYCODE_9) {
+                board.toggleLayer(keyCode - KeyEvent.KEYCODE_1); return true;
+            }
+            if (keyCode >= KeyEvent.KEYCODE_NUMPAD_1 && keyCode <= KeyEvent.KEYCODE_NUMPAD_9) {
+                board.toggleLayer(keyCode - KeyEvent.KEYCODE_NUMPAD_1); return true;
+            }
+            switch (keyCode) {
+                case KeyEvent.KEYCODE_0:
+                case KeyEvent.KEYCODE_NUMPAD_0:       board.toggleAll(); return true;
+                case KeyEvent.KEYCODE_F:              board.toggleFrameKey(); return true;
+                case KeyEvent.KEYCODE_LEFT_BRACKET:   board.stepAlpha(-26); return true;
+                case KeyEvent.KEYCODE_RIGHT_BRACKET:  board.stepAlpha(+26); return true;
+                case KeyEvent.KEYCODE_SLASH:
+                case KeyEvent.KEYCODE_NUMPAD_DIVIDE:  board.toggleAnim(); return true;
+                default: break;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
     }
 
     private void hideSystemUi() {
@@ -130,6 +160,12 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         private String status = "";
         private final float density;
 
+        // keyboard-driven state (projector remote / USB keyboard)
+        private final java.util.HashSet<Integer> hidden = new java.util.HashSet<>(); // hidden layer indices (0-based)
+        private int projAlpha = 255;          // [ and ] adjust overall projection opacity
+        private Runnable layerAnim;           // '/' runs a 1-layer-per-second peel
+        private int animStep;
+
         private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fillP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint frame = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -166,10 +202,78 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
         void setFrame(boolean on) { frameOn = on; invalidate(); }
 
         void setScene(java.util.List<Shape> shapes) {
-            scene.clear(); scene.addAll(shapes); invalidate();
+            scene.clear(); scene.addAll(shapes);
+            // drop any hidden-layer indices that no longer exist
+            java.util.Iterator<Integer> it = hidden.iterator();
+            while (it.hasNext()) if (it.next() >= scene.size()) it.remove();
+            invalidate();
         }
 
-        void clear() { strokes.clear(); scene.clear(); current = null; invalidate(); }
+        void clear() {
+            strokes.clear(); scene.clear(); current = null;
+            hidden.clear(); stopAnim();
+            invalidate();
+        }
+
+        // ---- keyboard shortcuts -------------------------------------------
+
+        /** Keys 1..9 : show/hide layer i (0-based). */
+        void toggleLayer(int i) {
+            if (i < 0) return;
+            if (i >= scene.size()) { setStatus("No layer " + (i + 1)); return; }
+            if (hidden.contains(i)) { hidden.remove(i); setStatus("Layer " + (i + 1) + " shown"); }
+            else                    { hidden.add(i);    setStatus("Layer " + (i + 1) + " hidden"); }
+            invalidate();
+        }
+
+        /** Key 0 : show/hide every layer. */
+        void toggleAll() {
+            if (hidden.isEmpty()) {
+                for (int i = 0; i < scene.size(); i++) hidden.add(i);
+                setStatus("All layers hidden");
+            } else {
+                hidden.clear();
+                setStatus("All layers shown");
+            }
+            invalidate();
+        }
+
+        /** Key F : toggle the calibration frame. */
+        void toggleFrameKey() { setFrame(!frameOn); setStatus(frameOn ? "Calibration frame" : ""); }
+
+        /** Keys [ and ] : step projection opacity. */
+        void stepAlpha(int d) {
+            projAlpha = Math.max(0, Math.min(255, projAlpha + d));
+            setStatus("Projection opacity " + Math.round(projAlpha * 100f / 255f) + "%");
+            invalidate();
+        }
+
+        /** Key / : hide layers one-by-one, one per second, then restore; press again to cancel. */
+        void toggleAnim() {
+            if (layerAnim != null) { stopAnim(); hidden.clear(); setStatus("Peel cancelled"); invalidate(); return; }
+            if (scene.isEmpty()) { setStatus("No layers to peel"); return; }
+            hidden.clear();
+            animStep = 0;
+            layerAnim = new Runnable() {
+                @Override public void run() {
+                    if (animStep < scene.size()) {
+                        hidden.add(scene.size() - 1 - animStep);   // peel from the top layer down
+                        animStep++;
+                        setStatus("Peeling layer " + animStep + "/" + scene.size());
+                        invalidate();
+                        postDelayed(this, 1000);
+                    } else {
+                        hidden.clear(); layerAnim = null;
+                        setStatus(""); invalidate();
+                    }
+                }
+            };
+            postDelayed(layerAnim, 1000);   // full scene shows for 1s, then peel begins
+        }
+
+        private void stopAnim() {
+            if (layerAnim != null) { removeCallbacks(layerAnim); layerAnim = null; }
+        }
 
         void begin(int color, float wDp, float nx, float ny) {
             current = new Stroke();
@@ -200,13 +304,20 @@ public class MapProjectorActivity extends Activity implements BtLink.Listener {
                 c.drawColor(Color.BLACK);
                 drawFrame(c);
             } else {
-                for (Shape sh : scene) sh.draw(c, 0, 0, w, h, density, stroke, fillP);
+                // overall projection opacity ([ and ]); 6-arg saveLayerAlpha works on API 19
+                int layer = (projAlpha < 255)
+                        ? c.saveLayerAlpha(0, 0, w, h, projAlpha, Canvas.ALL_SAVE_FLAG) : -1;
+                for (int i = 0; i < scene.size(); i++) {
+                    if (hidden.contains(i)) continue;           // keys 1-9 / 0 hide layers
+                    scene.get(i).draw(c, 0, 0, w, h, density, stroke, fillP);
+                }
                 for (Stroke s : strokes) {
                     stroke.setStyle(Paint.Style.STROKE);
                     stroke.setColor(s.color);
                     stroke.setStrokeWidth(s.wPx);
                     c.drawPath(s.path, stroke);
                 }
+                if (layer >= 0) c.restoreToCount(layer);
             }
             if (status != null && status.length() > 0) {
                 c.drawText(status, 16 * density, 22 * density, statusP);
