@@ -589,10 +589,26 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             c.drawRect(area, bg);
             if (haveCal && photo != null) { int save = c.save(); c.clipRect(area); c.drawBitmap(photo, warp, img); c.restoreToCount(save); }
             for (Shape s : scene) s.draw(c, area.left, area.top, area.width(), area.height(), density, sp, fp);
+            if (gesture == 4 && penPts.size() >= 2) drawLivePen(c);   // in-progress freehand
             c.drawRect(area, framePaint);
             if (showFrame) drawCorners(c);
             if (sel >= 0 && sel < scene.size()) drawSelection(scene.get(sel), c);
             c.restoreToCount(vs);
+        }
+
+        private final android.graphics.Path livePath = new android.graphics.Path();
+
+        private void drawLivePen(Canvas c) {
+            livePath.reset();
+            for (int i = 0; i + 1 < penPts.size(); i += 2) {
+                float x = area.left + penPts.get(i) * area.width();
+                float y = area.top + penPts.get(i + 1) * area.height();
+                if (i == 0) livePath.moveTo(x, y); else livePath.lineTo(x, y);
+            }
+            sp.setStyle(Paint.Style.STROKE);
+            sp.setColor(currentColor());
+            sp.setStrokeWidth(Math.max(1f, strokeDp * density));
+            c.drawPath(livePath, sp);
         }
 
         private void drawCorners(Canvas c) {
@@ -682,6 +698,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             if (tool == PEN) {
                 gesture = 4; penPts.clear(); penPts.add(nx); penPts.add(ny);
                 wire(fmt("DN %s %s %s %s", Integer.toHexString(currentColor()), f(strokeDp), f(nx), f(ny)));
+                invalidate();
                 return;
             }
             if (tool == SELECT) {
