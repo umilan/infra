@@ -13,6 +13,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
+import java.util.concurrent.LinkedBlockingQueue;
 
 /**
  * A tiny, dependency-free HTTP server that lets a browser be a <b>passive</b>
@@ -35,6 +36,8 @@ public class WebServer {
     private volatile boolean closed;
     private volatile String[] snapshot = new String[0];
     private final List<Client> clients = new ArrayList<>();
+    private final LinkedBlockingQueue<byte[]> queue = new LinkedBlockingQueue<>();
+    private static final byte[] POISON = new byte[0];
 
     private static class Client {
         final Socket sock; final OutputStream out;
@@ -44,6 +47,7 @@ public class WebServer {
     public static WebServer start() throws IOException {
         WebServer w = new WebServer();
         w.bind();
+        w.writerLoop();
         w.acceptLoop();
         w.heartbeat();
         return w;
@@ -67,8 +71,25 @@ public class WebServer {
 
     public void setSnapshot(String[] lines) { snapshot = (lines == null ? new String[0] : lines); }
 
+    /** Safe to call from any thread, including the UI thread: writes happen on the writer thread. */
     public void broadcast(String line) {
-        writeAll(("data: " + line + "\n\n").getBytes(StandardCharsets.UTF_8));
+        queue.offer(("data: " + line + "\n\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    private void writerLoop() {
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                while (!closed) {
+                    try {
+                        byte[] b = queue.take();
+                        if (b == POISON) break;
+                        writeAll(b);
+                    } catch (InterruptedException e) { break; }
+                }
+            }
+        }, "web-writer");
+        t.setDaemon(true);
+        t.start();
     }
 
     private void writeAll(byte[] bytes) {
@@ -83,6 +104,7 @@ public class WebServer {
 
     public void close() {
         closed = true;
+        queue.offer(POISON);
         try { if (ss != null) ss.close(); } catch (IOException ignore) {}
         synchronized (clients) {
             for (Client c : clients) try { c.sock.close(); } catch (IOException ignore) {}
@@ -111,7 +133,7 @@ public class WebServer {
             @Override public void run() {
                 while (!closed) {
                     try { Thread.sleep(20000); } catch (InterruptedException e) { break; }
-                    if (!closed) writeAll(":\n\n".getBytes(StandardCharsets.UTF_8));
+                    if (!closed) queue.offer(":\n\n".getBytes(StandardCharsets.UTF_8));
                 }
             }
         }, "web-heartbeat");

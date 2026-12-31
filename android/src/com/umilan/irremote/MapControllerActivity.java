@@ -58,17 +58,19 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private BtLink link;
     private boolean connected;
-    private int colorIdx = 1;
-    private boolean fillOn;
+    private int strokeIdx = 1, fillIdx = 3;
+    private boolean fillOn = true;
     private int widthIdx = 1;
     private float strokeDp = WIDTHS[1];
     private int tool = PEN;
 
-    private TextView statusView;
-    private Button connectBtn, webBtn, frameBtn, colorBtn, fillBtn, widthBtn, restoreBtn;
+    private TextView statusView, widthValue;
+    private Button connectBtn, webBtn, frameBtn, restoreBtn;
+    private android.widget.CheckBox fillCheck;
     private WebServer web;
     private final Button[] toolBtns = new Button[5];
-    private LinearLayout sidebar, selGroup;
+    private final View[] fillSw = new View[8], strokeSw = new View[8];
+    private LinearLayout topBar, sidebar;
     private boolean frameOn, uiHidden;
     private long lastSceneSend;
     private Pad pad;
@@ -79,54 +81,58 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setTitle("Mapping controller");
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
-        // Vertical sidebar (left) so the drawing pad takes the full height,
-        // which fills the projector's 16:9 far better than stacked top rows.
-        LinearLayout side = new LinearLayout(this);
-        side.setOrientation(LinearLayout.VERTICAL);
+        pad = new Pad(this);
 
-        // connection + view
-        connectBtn = sideButton(side, "\uD83D\uDD17 Connect", click(new Runnable() { public void run() { pickDevice(); } }));
-        webBtn = sideButton(side, "\uD83C\uDF10 Web", click(new Runnable() { public void run() { toggleWeb(); } }));
-        frameBtn = sideButton(side, "\u26F6 Frame", click(new Runnable() { public void run() { toggleFrame(); } }));
-        sideButton(side, "\uD83D\uDCF7 Calib", click(new Runnable() { public void run() { takePhoto(); } }))
+        // ---- top action bar: title + scene / view / connection ----
+        topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setBackgroundColor(0xFF0A0A0A);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(10), dp(5), dp(6), dp(5));
+        TextView title = new TextView(this);
+        title.setText("Mapping Controller");
+        title.setTextColor(0xFFFFFFFF);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        topBar.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        frameBtn = barButton(topBar, "\u26F6 Frame", click(new Runnable() { public void run() { toggleFrame(); } }));
+        barButton(topBar, "\u2922 Fit", click(new Runnable() { public void run() { pad.resetView(); } }));
+        barButton(topBar, "\uD83D\uDE48 Hide UI", click(new Runnable() { public void run() { toggleHideUi(); } }));
+        barButton(topBar, "\uD83D\uDCF7 Calib", click(new Runnable() { public void run() { takePhoto(); } }))
             .setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) { pad.clearCalibration(); return true; } });
-        sideButton(side, "\u2922 Fit", click(new Runnable() { public void run() { pad.resetView(); } }));
-        sideButton(side, "\uD83D\uDE48 Hide UI", click(new Runnable() { public void run() { toggleHideUi(); } }));
-        gap(side);
+        webBtn = barButton(topBar, "\uD83C\uDF10 Web", click(new Runnable() { public void run() { toggleWeb(); } }));
+        connectBtn = barButton(topBar, "\uD83D\uDD17 Connect", click(new Runnable() { public void run() { pickDevice(); } }));
 
-        // tools
+        // ---- left sidebar: Tools / Fill / Stroke / Actions ----
+        LinearLayout side = new LinearLayout(this);
+        side.setOrientation(LinearLayout.VERTICAL);
+        side.setPadding(0, dp(2), 0, dp(10));
+
+        sectionLabel(side, "Tools");
+        toolBtns[SELECT] = toolButton(side, "\u25B7 Select", SELECT);
         toolBtns[PEN]    = toolButton(side, "\u270F Pen", PEN);
+        toolBtns[LINE]   = toolButton(side, "\u2571 Line", LINE);
         toolBtns[RECT]   = toolButton(side, "\u25AD Rect", RECT);
         toolBtns[OVAL]   = toolButton(side, "\u25EF Oval", OVAL);
-        toolBtns[LINE]   = toolButton(side, "\u2571 Line", LINE);
-        toolBtns[SELECT] = toolButton(side, "\u2316 Select", SELECT);
-        gap(side);
 
-        // style
-        colorBtn = sideButton(side, "\uD83C\uDFA8 Color", new View.OnClickListener() {
-            @Override public void onClick(View v) { showColorPicker(v); } });
-        fillBtn = sideButton(side, "\u25B1 Fill", click(new Runnable() { public void run() { toggleFill(); } }));
-        widthBtn = sideButton(side, "\u2501 4", click(new Runnable() { public void run() { cycleWidth(); } }));
-        gap(side);
+        fillHeader(side);
+        swatchGrid(side, fillSw, true);
 
-        // scene ops
-        sideButton(side, "\u21B6 Undo", click(new Runnable() { public void run() { undo(); } }));
-        sideButton(side, "\u21B7 Redo", click(new Runnable() { public void run() { redo(); } }));
-        sideButton(side, "\uD83D\uDDD1 Clear", click(new Runnable() { public void run() { doClear(); } }));
+        strokeHeader(side);
+        swatchGrid(side, strokeSw, false);
 
-        // selection actions (shown only when something is selected)
-        selGroup = new LinearLayout(this);
-        selGroup.setOrientation(LinearLayout.VERTICAL);
-        gap(selGroup);
-        sideButton(selGroup, "\u2B06 Front", click(new Runnable() { public void run() { pad.bringSelFront(); } }));
-        sideButton(selGroup, "\u2B07 Back", click(new Runnable() { public void run() { pad.sendSelBack(); } }));
-        sideButton(selGroup, "\u2716 Delete", click(new Runnable() { public void run() { pad.deleteSelected(); } }));
-        selGroup.setVisibility(View.GONE);
-        side.addView(selGroup);
+        sectionLabel(side, "Actions");
+        LinearLayout a1 = rowH(side);
+        actionBtn(a1, "\u21B6", click(new Runnable() { public void run() { undo(); } }));
+        actionBtn(a1, "\u21B7", click(new Runnable() { public void run() { redo(); } }));
+        actionBtn(a1, "\uD83D\uDDD1", click(new Runnable() { public void run() { doClear(); } }));
+        LinearLayout a2 = rowH(side);
+        actionBtn(a2, "\u2B06", click(new Runnable() { public void run() { pad.bringSelFront(); } }));
+        actionBtn(a2, "\u2B07", click(new Runnable() { public void run() { pad.sendSelBack(); } }));
+        actionBtn(a2, "\u2716", click(new Runnable() { public void run() { pad.deleteSelected(); } }));
 
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
@@ -136,7 +142,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         statusView.setText("Not connected \u2014 tap Connect.");
         statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
         statusView.setTextColor(0xFF9E9E9E);
-        statusView.setPadding(dp(6), dp(2), dp(6), dp(4));
+        statusView.setPadding(dp(8), dp(2), dp(6), dp(4));
         statusView.setMaxLines(3);
 
         sidebar = new LinearLayout(this);
@@ -145,12 +151,15 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         sidebar.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
         sidebar.addView(statusView);
 
-        pad = new Pad(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        body.addView(sidebar, new LinearLayout.LayoutParams(dp(156), LinearLayout.LayoutParams.MATCH_PARENT));
+        body.addView(pad, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
 
-        LinearLayout rootH = new LinearLayout(this);
-        rootH.setOrientation(LinearLayout.HORIZONTAL);
-        rootH.addView(sidebar, new LinearLayout.LayoutParams(dp(118), LinearLayout.LayoutParams.MATCH_PARENT));
-        rootH.addView(pad, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f));
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(topBar, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        root.addView(body, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // floating restore button, visible only while the UI is hidden
         restoreBtn = new Button(this);
@@ -168,13 +177,13 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         restoreBtn.setLayoutParams(rlp);
 
         FrameLayout frame = new FrameLayout(this);
-        frame.addView(rootH, new FrameLayout.LayoutParams(
+        frame.addView(root, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         frame.addView(restoreBtn);
         setContentView(frame);
 
-        applyColorSwatch();
         highlightTool();
+        refreshSwatches();
         recordHistory();   // initial empty state
     }
 
@@ -397,69 +406,119 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         if (d instanceof GradientDrawable) ((GradientDrawable) d).setColor(color);
     }
 
-    private void showColorPicker(View anchor) {
-        LinearLayout grid = new LinearLayout(this);
-        grid.setOrientation(LinearLayout.HORIZONTAL);
-        int p = dp(8);
-        grid.setPadding(p, p, p, p);
-        grid.setBackgroundColor(0xFF202020);
-        final PopupWindow pw = new PopupWindow(grid,
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT, true);
+    // ---- palette + width ----
+
+    private void selectStroke(int i) { strokeIdx = i; refreshSwatches(); pad.applyStrokeColorToSelection(); }
+    private void selectFill(int i)   { fillIdx = i; refreshSwatches(); pad.applyFillColorToSelection(); }
+
+    private void paintSwatch(View sw, int color, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(5));
+        g.setStroke(dp(on ? 3 : 1), on ? 0xFFFFFFFF : 0xFF555555);
+        sw.setBackground(g);
+    }
+
+    private void refreshSwatches() {
         for (int i = 0; i < PALETTE.length; i++) {
-            final int idx = i;
-            View sw = new View(this);
-            int s = dp(38);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(s, s);
-            lp.setMargins(dp(4), 0, dp(4), 0);
-            sw.setLayoutParams(lp);
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(PALETTE[i]);
-            gd.setCornerRadius(dp(5));
-            gd.setStroke(dp(idx == colorIdx ? 3 : 1), idx == colorIdx ? 0xFFFFFFFF : 0xFF555555);
-            sw.setBackground(gd);
-            sw.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    colorIdx = idx; applyColorSwatch(); pad.applyColorToSelection(); pw.dismiss();
-                }
-            });
-            grid.addView(sw);
+            if (fillSw[i] != null)   paintSwatch(fillSw[i],   PALETTE[i], i == fillIdx);
+            if (strokeSw[i] != null) paintSwatch(strokeSw[i], PALETTE[i], i == strokeIdx);
         }
-        pw.setBackgroundDrawable(new ColorDrawable(0xFF202020));
-        pw.setElevation(dp(8));
-        pw.showAsDropDown(anchor);
     }
 
-    private void applyColorSwatch() {
-        int c = PALETTE[colorIdx];
-        setBtnColor(colorBtn, c);
-        colorBtn.setTextColor(luminance(c) > 0.6 ? Color.BLACK : Color.WHITE);
-    }
-
-    private void toggleFill() {
-        fillOn = !fillOn;
-        fillBtn.setText(fillOn ? "\u25B0 Fill" : "\u25B1 Fill");
-        pad.applyFillToSelection();
-    }
-
-    private void cycleWidth() {
-        widthIdx = (widthIdx + 1) % WIDTHS.length;
+    private void stepWidth(int d) {
+        widthIdx = Math.max(0, Math.min(WIDTHS.length - 1, widthIdx + d));
         strokeDp = WIDTHS[widthIdx];
-        widthBtn.setText("\u2501 " + (int) strokeDp);
+        if (widthValue != null) widthValue.setText(String.valueOf((int) strokeDp));
         pad.applyWidthToSelection();
     }
 
     private void toggleHideUi() {
         uiHidden = !uiHidden;
-        sidebar.setVisibility(uiHidden ? View.GONE : View.VISIBLE);
+        int vis = uiHidden ? View.GONE : View.VISIBLE;
+        topBar.setVisibility(vis);
+        sidebar.setVisibility(vis);
         restoreBtn.setVisibility(uiHidden ? View.VISIBLE : View.GONE);
     }
 
-    private int currentColor() { return PALETTE[colorIdx]; }
-    private int currentFill()  { return (PALETTE[colorIdx] & 0x00FFFFFF) | 0x99000000; }
+    private int currentColor() { return PALETTE[strokeIdx]; }
+    private int currentFill()  { return PALETTE[fillIdx]; }
 
-    void onSelectionChanged(boolean has) {
-        if (selGroup != null) selGroup.setVisibility(has ? View.VISIBLE : View.GONE);
+    // ---- sidebar section builders ----
+
+    private void sectionLabel(LinearLayout p, String t) {
+        TextView tv = new TextView(this);
+        tv.setText(t);
+        tv.setTextColor(0xFF8A8A8A);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        tv.setPadding(dp(10), dp(10), dp(8), dp(3));
+        p.addView(tv);
     }
+
+    private void fillHeader(LinearLayout p) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(10), dp(10), dp(3));
+        TextView tv = new TextView(this);
+        tv.setText("Fill");
+        tv.setTextColor(0xFF8A8A8A);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        fillCheck = new android.widget.CheckBox(this);
+        fillCheck.setChecked(fillOn);
+        fillCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton bv, boolean on) {
+                fillOn = on; pad.applyFillToSelection();
+            }
+        });
+        row.addView(fillCheck);
+        p.addView(row);
+    }
+
+    private void strokeHeader(LinearLayout p) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(10), dp(6), dp(3));
+        TextView tv = new TextView(this);
+        tv.setText("Stroke");
+        tv.setTextColor(0xFF8A8A8A);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button up = stepBtn("\u25B4", new Runnable() { public void run() { stepWidth(+1); } });
+        widthValue = new TextView(this);
+        widthValue.setText(String.valueOf((int) strokeDp));
+        widthValue.setTextColor(BTN_FG);
+        widthValue.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        widthValue.setPadding(dp(8), 0, dp(8), 0);
+        Button dn = stepBtn("\u25BE", new Runnable() { public void run() { stepWidth(-1); } });
+        row.addView(up); row.addView(widthValue); row.addView(dn);
+        p.addView(row);
+    }
+
+    private void swatchGrid(LinearLayout parent, final View[] arr, final boolean isFill) {
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        rows.setPadding(dp(8), 0, dp(8), dp(2));
+        LinearLayout row = null;
+        for (int i = 0; i < PALETTE.length; i++) {
+            if (i % 4 == 0) { row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL); rows.addView(row); }
+            final int idx = i;
+            View sw = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            sw.setLayoutParams(lp);
+            sw.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { if (isFill) selectFill(idx); else selectStroke(idx); }
+            });
+            arr[i] = sw;
+            row.addView(sw);
+        }
+        parent.addView(rows);
+    }
+
+    void onSelectionChanged(boolean has) { /* actions are always visible now */ }
 
     // ---- the editor surface ----------------------------------------------
 
@@ -563,10 +622,14 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         void sendSelBack()   { if (sel < 0) return; Shape s = scene.remove(sel); scene.add(0, s); setSel(0); commit(); invalidate(); }
         void deleteSelected() { if (sel < 0) return; scene.remove(sel); setSel(-1); commit(); invalidate(); }
 
-        void applyColorToSelection() {
+        void applyStrokeColorToSelection() {
             if (sel < 0) return;
-            Shape s = scene.get(sel); s.stroke = currentColor();
-            if (s.hasFill) s.fill = currentFill();
+            scene.get(sel).stroke = currentColor();
+            commit(); invalidate();
+        }
+        void applyFillColorToSelection() {
+            if (sel < 0) return;
+            Shape s = scene.get(sel); s.fill = currentFill(); s.hasFill = true;
             commit(); invalidate();
         }
         void applyFillToSelection() {
@@ -827,6 +890,65 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         View v = new View(this);
         v.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)));
         parent.addView(v);
+    }
+
+    /** A compact button for the horizontal top action bar. */
+    private Button barButton(LinearLayout parent, String text, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setPadding(dp(10), 0, dp(10), 0);
+        b.setMinimumHeight(dp(40));
+        b.setBackground(roundedBg(BTN_BG));
+        b.setTextColor(BTN_FG);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(4), 0, 0, 0);
+        b.setLayoutParams(lp);
+        parent.addView(b);
+        return b;
+    }
+
+    private Button stepBtn(String text, final Runnable r) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setPadding(0, 0, 0, 0);
+        b.setBackground(roundedBg(BTN_BG));
+        b.setTextColor(BTN_FG);
+        b.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { r.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(34));
+        lp.setMargins(dp(2), 0, dp(2), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private Button actionBtn(LinearLayout row, String text, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setPadding(0, 0, 0, 0);
+        b.setMinimumHeight(dp(42));
+        b.setBackground(roundedBg(BTN_BG));
+        b.setTextColor(BTN_FG);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(3), dp(3), dp(3), 0);
+        b.setLayoutParams(lp);
+        row.addView(b);
+        return b;
+    }
+
+    private LinearLayout rowH(LinearLayout parent) {
+        LinearLayout r = new LinearLayout(this);
+        r.setOrientation(LinearLayout.HORIZONTAL);
+        r.setPadding(dp(6), 0, dp(6), 0);
+        parent.addView(r);
+        return r;
     }
 
     private int dp(int v) {

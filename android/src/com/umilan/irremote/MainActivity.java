@@ -4,15 +4,18 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.hardware.ConsumerIrManager;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -20,126 +23,140 @@ import java.io.File;
 import java.util.ArrayList;
 
 /**
- * IR Remote — v1.0 (IR self-test).
+ * IR Remote — home launcher.
  *
- * This first version is the diagnostic: it confirms whether this device/ROM
- * can actually drive the IR emitter before the full universal-remote UI and
- * the self-update mechanism are added in later versions.
- *
- *   1) Reports hasIrEmitter() and the supported carrier-frequency ranges.
- *   2) Fires IR so you can verify the LED physically emits.
- *
- * IR is ~940nm (invisible). To see it, point ANOTHER phone's camera at the
- * top edge of this phone while sending: a working emitter flashes purple/white
- * on that camera.
+ * A single no-scroll page: the projection-mapping roles start with one tap
+ * (Controller / Projector, straight into the editor or display), the IR
+ * utilities sit in a compact row below, and the long diagnostic + how-to text
+ * lives behind the (i) info icons so the page stays clean.
  */
 public class MainActivity extends Activity {
 
     private static final int CARRIER_HZ = 38000; // common consumer carrier
+    private static final int BG      = 0xFF121212;
+    private static final int CARD    = 0xFF2E2E2E;
+    private static final int FG      = 0xFFECECEC;
+    private static final int MUTED   = 0xFF9E9E9E;
+    private static final int GREEN   = 0xFF2E7D32;
+    private static final int BLUE    = 0xFF1565C0;
 
     private ConsumerIrManager ir;
-    private TextView status;
+    private TextView statusLine;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         ir = (ConsumerIrManager) getSystemService(Context.CONSUMER_IR_SERVICE);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(BG);
         int pad = dp(16);
-        root.setPadding(pad, pad, pad, pad);
+        root.setPadding(pad, dp(14), pad, dp(12));
 
+        // ---- header: title + version + IR info ----
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("IR Remote — IR self-test");
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
-        title.setPadding(0, 0, 0, dp(4));
-        root.addView(title);
-
+        title.setText("IR Remote");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         TextView ver = new TextView(this);
         ver.setText("v" + appVersion());
-        ver.setTextColor(Color.GRAY);
-        ver.setPadding(0, 0, 0, dp(12));
-        root.addView(ver);
+        ver.setTextColor(MUTED);
+        ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        ver.setPadding(0, 0, dp(8), 0);
+        header.addView(ver);
+        header.addView(infoIcon(new Runnable() { public void run() { showIrInfo(); } }));
+        root.addView(header);
 
-        status = new TextView(this);
-        status.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        status.setTypeface(Typeface.MONOSPACE);
-        root.addView(status);
+        // ---- projection mapping (primary, one-tap) ----
+        root.addView(sectionHeader("Projection mapping", new Runnable() { public void run() { showMapInfo(); } }));
 
-        TextView hint = new TextView(this);
-        hint.setText("\nTip: IR is invisible. Point ANOTHER phone's camera at the "
-                + "top edge of this phone while sending — a working emitter flashes "
-                + "purple/white on that camera.\n");
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        hint.setTextColor(Color.DKGRAY);
-        root.addView(hint);
-
-        root.addView(makeButton("Fire visible IR burst (~1s)", new View.OnClickListener() {
-            @Override public void onClick(View v) { fireVisibleBurst(); }
+        root.addView(primaryButton("\uD83C\uDFA8  Controller \u2014 draw", GREEN, new Runnable() {
+            public void run() { startActivity(new Intent(MainActivity.this, MapControllerActivity.class)); }
         }));
-
-        root.addView(makeButton("Send NEC test code (addr 0x04, cmd 0x08)", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                transmit(CARRIER_HZ, buildNec(0x04, 0x08), "NEC 0x04/0x08");
+        root.addView(primaryButton("\uD83D\uDCFD  Projector \u2014 display", BLUE, new Runnable() {
+            public void run() { startActivity(new Intent(MainActivity.this, MapProjectorActivity.class)); }
+        }));
+        root.addView(smallButton("\uD83D\uDD17  Pair over Bluetooth\u2026", new Runnable() {
+            public void run() {
+                try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
+                catch (Exception e) { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
             }
         }));
 
-        root.addView(makeButton("Send Samsung TV POWER (may toggle a Samsung TV)", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                transmit(CARRIER_HZ, buildSamsung(0xE0E0, 0x40BF), "Samsung TV power");
-            }
-        }));
+        // ---- IR tools (secondary) ----
+        root.addView(sectionHeader("IR tools", new Runnable() { public void run() { showIrInfo(); } }));
 
-        TextView proj = new TextView(this);
-        proj.setText("\nProjector");
-        proj.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        proj.setPadding(0, dp(8), 0, 0);
-        root.addView(proj);
+        LinearLayout irRow = new LinearLayout(this);
+        irRow.setOrientation(LinearLayout.HORIZONTAL);
+        chip(irRow, "\uD83D\uDD26 Fire", new Runnable() { public void run() { fireVisibleBurst(); } });
+        chip(irRow, "NEC", new Runnable() { public void run() { transmit(CARRIER_HZ, buildNec(0x04, 0x08), "NEC 0x04/0x08"); } });
+        chip(irRow, "Samsung", new Runnable() { public void run() { transmit(CARRIER_HZ, buildSamsung(0xE0E0, 0x40BF), "Samsung TV power"); } });
+        root.addView(irRow);
 
-        root.addView(makeButton("Projector remote (Y8Pro)", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new android.content.Intent(MainActivity.this, ProjectorActivity.class));
-            }
-        }));
+        LinearLayout irRow2 = new LinearLayout(this);
+        irRow2.setOrientation(LinearLayout.HORIZONTAL);
+        chip(irRow2, "Projector remote", new Runnable() { public void run() { startActivity(new Intent(MainActivity.this, ProjectorActivity.class)); } });
+        chip(irRow2, "Scan codes", new Runnable() { public void run() { startActivity(new Intent(MainActivity.this, ScannerActivity.class)); } });
+        root.addView(irRow2);
 
-        root.addView(makeButton("Projector scanner (find \u0026 save IR codes)", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new android.content.Intent(MainActivity.this, ScannerActivity.class));
-            }
-        }));
+        // ---- footer: status + updates ----
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        foot.setPadding(0, dp(14), 0, 0);
+        statusLine = new TextView(this);
+        statusLine.setTextColor(MUTED);
+        statusLine.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        statusLine.setMaxLines(1);
+        foot.addView(statusLine, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button upd = new Button(this);
+        upd.setText("Updates");
+        upd.setAllCaps(false);
+        upd.setTextColor(FG);
+        upd.setBackground(roundedBg(CARD));
+        upd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        upd.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { checkForUpdates(true); } });
+        foot.addView(upd);
+        root.addView(foot);
 
-        TextView map = new TextView(this);
-        map.setText("\nProjection mapping");
-        map.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        map.setPadding(0, dp(8), 0, 0);
-        root.addView(map);
+        setContentView(root);
 
-        root.addView(makeButton("Projection mapping (Bluetooth paint)", new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                startActivity(new android.content.Intent(MainActivity.this, MapActivity.class));
-            }
-        }));
+        statusLine.setText(irSummary());
+        checkForUpdates(false); // silent auto-check
+    }
 
-        TextView upd = new TextView(this);
-        upd.setText("\nUpdates");
-        upd.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        upd.setPadding(0, dp(8), 0, 0);
-        root.addView(upd);
+    // ---- info dialogs -----------------------------------------------------
 
-        root.addView(makeButton("Check for updates", new View.OnClickListener() {
-            @Override public void onClick(View v) { checkForUpdates(true); }
-        }));
+    private void showIrInfo() {
+        new AlertDialog.Builder(this)
+                .setTitle("IR self-test")
+                .setMessage(irDiagnostics()
+                        + "\nTip: IR is invisible. Point ANOTHER phone's camera at the top "
+                        + "edge of this phone while sending \u2014 a working emitter flashes "
+                        + "purple/white on that camera.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(root);
-        setContentView(scroll);
-
-        refreshStatus();
-
-        // Auto-check once on launch; silent unless an update is available.
-        checkForUpdates(false);
+    private void showMapInfo() {
+        new AlertDialog.Builder(this)
+                .setTitle("Projection mapping")
+                .setMessage("Draw on this phone (Controller) and the drawing appears on a "
+                        + "second screen in real time.\n\n"
+                        + "Over Bluetooth (projector stays offline):\n"
+                        + "1. Pair the phone and projector in Bluetooth settings (once).\n"
+                        + "2. On the PROJECTOR, tap \u201cProjector\u2014display\u201d.\n"
+                        + "3. On the PHONE, tap \u201cController\u2014draw\u201d, then Connect.\n\n"
+                        + "Over Wi-Fi: in the Controller, tap \u201cWeb\u201d to serve a passive "
+                        + "receiver page \u2014 open its URL in any browser to view the projection.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     // ---- Self-update ------------------------------------------------------
@@ -199,23 +216,25 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void refreshStatus() {
+    private String irSummary() {
+        if (ir == null) return "No IR service on this ROM";
+        if (!ir.hasIrEmitter()) return "IR emitter: not available";
+        return "IR emitter: present";
+    }
+
+    private String irDiagnostics() {
         StringBuilder sb = new StringBuilder();
         if (ir == null) {
-            sb.append("ConsumerIrManager: NULL\n");
-            sb.append("=> No IR service on this ROM.\n");
+            sb.append("ConsumerIrManager: NULL\n=> No IR service on this ROM.\n");
         } else {
             boolean has = ir.hasIrEmitter();
             sb.append("hasIrEmitter(): ").append(has).append("\n");
             if (!has) {
                 sb.append("=> ROM reports NO usable IR emitter.\n");
-                sb.append("   (Missing IR HAL in this LineageOS build,\n");
-                sb.append("    or hardware/driver not exposed.)\n");
             } else {
                 sb.append("=> IR emitter reported PRESENT.\n");
                 try {
-                    ConsumerIrManager.CarrierFrequencyRange[] ranges =
-                            ir.getCarrierFrequencies();
+                    ConsumerIrManager.CarrierFrequencyRange[] ranges = ir.getCarrierFrequencies();
                     if (ranges != null && ranges.length > 0) {
                         sb.append("Carrier ranges (Hz):\n");
                         for (ConsumerIrManager.CarrierFrequencyRange r : ranges) {
@@ -226,12 +245,11 @@ public class MainActivity extends Activity {
                         sb.append("Carrier ranges: (none reported)\n");
                     }
                 } catch (Exception e) {
-                    sb.append("getCarrierFrequencies() error: ")
-                      .append(e.getMessage()).append("\n");
+                    sb.append("getCarrierFrequencies() error: ").append(e.getMessage()).append("\n");
                 }
             }
         }
-        status.setText(sb.toString());
+        return sb.toString();
     }
 
     // ---- Transmit helpers -------------------------------------------------
@@ -308,17 +326,86 @@ public class MainActivity extends Activity {
 
     // ---- small UI utils ---------------------------------------------------
 
-    private Button makeButton(String text, View.OnClickListener l) {
+    private LinearLayout sectionHeader(String label, final Runnable info) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(16), 0, dp(4));
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(MUTED);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        tv.setAllCaps(true);
+        row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(infoIcon(info));
+        return row;
+    }
+
+    private Button infoIcon(final Runnable r) {
+        Button b = new Button(this);
+        b.setText("\u24D8"); // circled i
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        b.setTextColor(FG);
+        b.setBackground(roundedBg(CARD));
+        b.setPadding(0, 0, 0, 0);
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(40), dp(36));
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private Button primaryButton(String text, int bg, final Runnable r) {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setOnClickListener(l);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(roundedBg(bg));
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(10);
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(60));
+        lp.topMargin = dp(8);
         b.setLayoutParams(lp);
         return b;
+    }
+
+    private Button smallButton(String text, final Runnable r) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(FG);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setBackground(roundedBg(CARD));
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        lp.topMargin = dp(8);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void chip(LinearLayout row, String text, final Runnable r) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextColor(FG);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        b.setBackground(roundedBg(CARD));
+        b.setPadding(dp(6), 0, dp(6), 0);
+        b.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { r.run(); } });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        lp.setMargins(row.getChildCount() == 0 ? 0 : dp(6), dp(6), 0, 0);
+        b.setLayoutParams(lp);
+        row.addView(b);
+    }
+
+    private GradientDrawable roundedBg(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(dp(8));
+        return g;
     }
 
     private int dp(int v) {
