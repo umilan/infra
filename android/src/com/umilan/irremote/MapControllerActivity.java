@@ -71,6 +71,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     private TextView statusView, widthValue;
     private Button webBtn, restoreBtn, fitBtn;
     private LinearLayout selSection, pressureRow;
+    private View fillHeaderView, fillSwatchView, strokeHeaderView, strokeSwatchView;
+    private TextView selectHint;
     private android.widget.CheckBox pressureCheck;
     private android.widget.CheckBox fillCheck;
     private WebServer web;
@@ -130,11 +132,21 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         sidebar.setBackgroundColor(0xFF161616);
         sidebar.setPadding(0, dp(2), 0, dp(3));
 
-        fillHeader(sidebar);
-        swatchFlex(sidebar, fillSw, true, 2f);
+        fillHeaderView = fillHeader(sidebar);
+        fillSwatchView = swatchFlex(sidebar, fillSw, true, 2f);
 
-        strokeHeader(sidebar);
-        swatchFlex(sidebar, strokeSw, false, 2f);
+        strokeHeaderView = strokeHeader(sidebar);
+        strokeSwatchView = swatchFlex(sidebar, strokeSw, false, 2f);
+
+        // Shown in the Select tool when nothing is selected (the colour pickers are
+        // hidden then, since there's nothing to recolour).
+        selectHint = new TextView(this);
+        selectHint.setText("Select an object to edit it");
+        selectHint.setTextColor(0xFF8A8A8A);
+        selectHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        selectHint.setPadding(dp(12), dp(16), dp(12), dp(8));
+        selectHint.setVisibility(View.GONE);
+        sidebar.addView(selectHint);
 
         // selection actions — only shown while something is selected
         selSection = new LinearLayout(this);
@@ -231,6 +243,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         highlightTool();
         refreshSwatches();
         updateFitEnabled();
+        updateFillSwatchesEnabled();
+        updatePickersVisibility();
         recordHistory();   // initial empty state
     }
 
@@ -448,6 +462,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         }
         highlightTool();
         updatePressureVisible();
+        updateFillSwatchesEnabled();
+        updatePickersVisibility();
     }
 
     /** Fit only makes sense once the user has zoomed in; grey it out otherwise. */
@@ -661,7 +677,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         p.addView(tv);
     }
 
-    private void fillHeader(LinearLayout p) {
+    private LinearLayout fillHeader(LinearLayout p) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -675,14 +691,16 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         fillCheck.setChecked(fillOn);
         fillCheck.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton bv, boolean on) {
-                fillOn = on; if (!syncingFill) pad.applyFillToSelection();
+                fillOn = on; updateFillSwatchesEnabled();
+                if (!syncingFill) pad.applyFillToSelection();
             }
         });
         row.addView(fillCheck);
         p.addView(row);
+        return row;
     }
 
-    private void strokeHeader(LinearLayout p) {
+    private LinearLayout strokeHeader(LinearLayout p) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -703,6 +721,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         Button plus = stepIcon(Lucide.PLUS, new Runnable() { public void run() { stepWidth(+1); } });
         row.addView(minus); row.addView(widthValue); row.addView(plus);
         p.addView(row);
+        return row;
     }
 
     private void swatchGrid(LinearLayout parent, final View[] arr, final boolean isFill) {
@@ -728,6 +747,19 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     void onSelectionChanged(boolean has) {
         if (selSection != null) selSection.setVisibility(has ? View.VISIBLE : View.GONE);
+        updatePickersVisibility();
+    }
+
+    /** Hide the Fill/Stroke pickers (and show a hint) in the Select tool when
+     *  nothing is selected — there's nothing to recolour then. */
+    private void updatePickersVisibility() {
+        boolean showPickers = (tool != SELECT) || (pad != null && pad.hasSelection());
+        int pv = showPickers ? View.VISIBLE : View.GONE;
+        if (fillHeaderView  != null) fillHeaderView.setVisibility(pv);
+        if (fillSwatchView  != null) fillSwatchView.setVisibility(pv);
+        if (strokeHeaderView != null) strokeHeaderView.setVisibility(pv);
+        if (strokeSwatchView != null) strokeSwatchView.setVisibility(pv);
+        if (selectHint != null) selectHint.setVisibility(showPickers ? View.GONE : View.VISIBLE);
     }
 
     private void updatePressureVisible() {
@@ -739,7 +771,9 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
     private class Pad extends View {
         final ArrayList<Shape> scene = new ArrayList<>();
-        private int sel = -1;
+        private int sel = -1;                                       // single active shape (for move/resize handles)
+        private final ArrayList<Shape> selShapes = new ArrayList<>(); // full selection (1 via tap, many via lasso)
+        private float lx0, ly0, lx1, ly1;                           // lasso rectangle, normalised
 
         private float aspect = 16f / 9f;
         private boolean showFrame;
@@ -777,6 +811,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
         private final Paint img = new Paint(Paint.FILTER_BITMAP_FLAG);
         private final Paint selPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint handlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lassoStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint lassoFill = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         Pad(Context c) {
             super(c);
@@ -790,6 +826,10 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             selPaint.setStrokeWidth(2 * density);
             selPaint.setPathEffect(new android.graphics.DashPathEffect(new float[]{8 * density, 6 * density}, 0));
             handlePaint.setStyle(Paint.Style.FILL); handlePaint.setColor(0xFF40C4FF);
+            lassoStroke.setStyle(Paint.Style.STROKE); lassoStroke.setColor(0xFF40C4FF);
+            lassoStroke.setStrokeWidth(1.5f * density);
+            lassoStroke.setPathEffect(new android.graphics.DashPathEffect(new float[]{6 * density, 4 * density}, 0));
+            lassoFill.setStyle(Paint.Style.FILL); lassoFill.setColor(0x2240C4FF);
 
             scaleDet = new ScaleGestureDetector(c, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 @Override public boolean onScale(ScaleGestureDetector d) {
@@ -806,7 +846,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         void setAspect(float a) { aspect = a; recomputeArea(); invalidate(); }
         void setFrame(boolean on) { showFrame = on; invalidate(); }
-        boolean hasSelection() { return sel >= 0; }
+        boolean hasSelection() { return !selShapes.isEmpty(); }
         void setSelNone() { setSel(-1); }
 
         void clearAll() { scene.clear(); setSel(-1); commit(); invalidate(); }
@@ -840,30 +880,57 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
 
         // ---- z-order / style on selection ----
 
-        private void setSel(int i) { sel = i; onSelectionChanged(i >= 0); }
+        private void setSel(int i) {
+            sel = i;
+            selShapes.clear();
+            if (i >= 0 && i < scene.size()) selShapes.add(scene.get(i));
+            onSelectionChanged(!selShapes.isEmpty());
+        }
 
-        void bringSelFront() { if (sel < 0) return; Shape s = scene.remove(sel); scene.add(s); setSel(scene.size() - 1); commit(); invalidate(); }
-        void sendSelBack()   { if (sel < 0) return; Shape s = scene.remove(sel); scene.add(0, s); setSel(0); commit(); invalidate(); }
-        void deleteSelected() { if (sel < 0) return; scene.remove(sel); setSel(-1); commit(); invalidate(); }
+        /** Multi-selection (from a lasso). sel is set only when exactly one shape is
+         *  selected, so move/resize handles stay single-shape. */
+        private void setMultiSelection(java.util.List<Shape> list) {
+            selShapes.clear(); selShapes.addAll(list);
+            sel = (list.size() == 1) ? scene.indexOf(list.get(0)) : -1;
+            onSelectionChanged(!selShapes.isEmpty());
+        }
+
+        void bringSelFront() {
+            if (selShapes.isEmpty()) return;
+            ArrayList<Shape> moved = new ArrayList<>(selShapes);
+            scene.removeAll(moved); scene.addAll(moved);
+            setMultiSelection(moved); commit(); invalidate();
+        }
+        void sendSelBack() {
+            if (selShapes.isEmpty()) return;
+            ArrayList<Shape> moved = new ArrayList<>(selShapes);
+            scene.removeAll(moved); scene.addAll(0, moved);
+            setMultiSelection(moved); commit(); invalidate();
+        }
+        void deleteSelected() {
+            if (selShapes.isEmpty()) return;
+            scene.removeAll(selShapes); setSel(-1); commit(); invalidate();
+        }
 
         void applyStrokeColorToSelection() {
-            if (sel < 0) return;
-            scene.get(sel).stroke = currentColor();
+            if (selShapes.isEmpty()) return;
+            for (Shape s : selShapes) s.stroke = currentColor();
             commit(); invalidate();
         }
         void applyFillColorToSelection() {
-            if (sel < 0) return;
-            Shape s = scene.get(sel); s.fill = currentFill(); s.hasFill = true;
+            if (selShapes.isEmpty()) return;
+            for (Shape s : selShapes) { s.fill = currentFill(); s.hasFill = true; }
             commit(); invalidate();
         }
         void applyFillToSelection() {
-            if (sel < 0) return;
-            Shape s = scene.get(sel); s.hasFill = fillOn; s.fill = currentFill();
+            if (selShapes.isEmpty()) return;
+            for (Shape s : selShapes) { s.hasFill = fillOn; s.fill = currentFill(); }
             commit(); invalidate();
         }
         void applyWidthToSelection() {
-            if (sel < 0) return;
-            scene.get(sel).wDp = strokeDp; commit(); invalidate();
+            if (selShapes.isEmpty()) return;
+            for (Shape s : selShapes) s.wDp = strokeDp;
+            commit(); invalidate();
         }
 
         // ---- drawing ----
@@ -886,7 +953,10 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             if (gesture == 4 && penPts.size() >= 2) drawLivePen(c);   // in-progress freehand
             c.drawRect(area, framePaint);
             if (showFrame) drawCorners(c);
-            if (sel >= 0 && sel < scene.size()) drawSelection(scene.get(sel), c);
+            for (Shape s : selShapes) drawSelOutline(s, c);                 // outline every selected shape
+            if (selShapes.size() == 1 && sel >= 0 && sel < scene.size())
+                drawHandles(scene.get(sel), c);                              // handles only for a single selection
+            if (gesture == 7) drawLasso(c);
             c.restoreToCount(vs);
         }
 
@@ -940,25 +1010,43 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             for (int i = 0; i < 4; i++) { sp.setColor(cc[i]); c.drawCircle(p[i][0], p[i][1], r, sp); }
         }
 
-        private void drawSelection(Shape s, Canvas c) {
-            float r = 8 * density;
+        /** Dashed outline (or line) marking a selected shape — no handles. */
+        private void drawSelOutline(Shape s, Canvas c) {
             if (s.type == 'L') {
-                // two round endpoint handles instead of a bounding box
                 float ax = area.left + s.pts[0] * area.width(), ay = area.top + s.pts[1] * area.height();
                 float bx = area.left + s.pts[2] * area.width(), by = area.top + s.pts[3] * area.height();
                 c.drawLine(ax, ay, bx, by, selPaint);
+                return;
+            }
+            float x1 = area.left + s.minX() * area.width(), y1 = area.top + s.minY() * area.height();
+            float x2 = area.left + s.maxX() * area.width(), y2 = area.top + s.maxY() * area.height();
+            c.drawRect(x1, y1, x2, y2, selPaint);
+        }
+
+        /** Drag handles for a single selected shape (endpoints for a line, else corners). */
+        private void drawHandles(Shape s, Canvas c) {
+            float r = 8 * density;
+            if (s.type == 'L') {
+                float ax = area.left + s.pts[0] * area.width(), ay = area.top + s.pts[1] * area.height();
+                float bx = area.left + s.pts[2] * area.width(), by = area.top + s.pts[3] * area.height();
                 c.drawCircle(ax, ay, r, handlePaint);
                 c.drawCircle(bx, by, r, handlePaint);
                 return;
             }
             float x1 = area.left + s.minX() * area.width(), y1 = area.top + s.minY() * area.height();
             float x2 = area.left + s.maxX() * area.width(), y2 = area.top + s.maxY() * area.height();
-            c.drawRect(x1, y1, x2, y2, selPaint);
             r = 7 * density;
             c.drawRect(x1 - r, y1 - r, x1 + r, y1 + r, handlePaint);
             c.drawRect(x2 - r, y1 - r, x2 + r, y1 + r, handlePaint);
             c.drawRect(x2 - r, y2 - r, x2 + r, y2 + r, handlePaint);
             c.drawRect(x1 - r, y2 - r, x1 + r, y2 + r, handlePaint);
+        }
+
+        private void drawLasso(Canvas c) {
+            float X1 = area.left + Math.min(lx0, lx1) * area.width(), Y1 = area.top + Math.min(ly0, ly1) * area.height();
+            float X2 = area.left + Math.max(lx0, lx1) * area.width(), Y2 = area.top + Math.max(ly0, ly1) * area.height();
+            c.drawRect(X1, Y1, X2, Y2, lassoFill);
+            c.drawRect(X1, Y1, X2, Y2, lassoStroke);
         }
 
         // ---- touch (zoom/pan + draw) ----
@@ -1038,7 +1126,8 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             }
             if (tool == ERASER) { gesture = 5; eraseAt(nx, ny); return; }
             if (tool == SELECT) {
-                if (sel >= 0 && sel < scene.size()) {
+                // handle / endpoint editing only applies to a single selected shape
+                if (selShapes.size() == 1 && sel >= 0 && sel < scene.size()) {
                     Shape s = scene.get(sel);
                     if (s.type == 'L') {
                         // a line is edited by its two endpoints, not a bounding box
@@ -1050,8 +1139,13 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     }
                 }
                 int hit = hitTest(nx, ny);
-                setSel(hit);
-                if (hit >= 0) { gesture = 2; startPts = scene.get(hit).copyPts(); }
+                if (hit >= 0) {
+                    setSel(hit);                                 // tap a shape → single-select + move
+                    gesture = 2; startPts = scene.get(hit).copyPts();
+                } else {
+                    setSel(-1);                                  // tap empty space → start a lasso
+                    gesture = 7; lx0 = lx1 = nx; ly0 = ly1 = ny;
+                }
                 invalidate();
                 return;
             }
@@ -1086,6 +1180,7 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                     s.pts[dragEnd * 2] = nx; s.pts[dragEnd * 2 + 1] = ny;
                     sendSceneThrottled(); invalidate(); return;
                 }
+                case 7: { lx1 = nx; ly1 = ny; invalidate(); return; }   // grow the lasso
             }
         }
 
@@ -1120,8 +1215,24 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
                 commit();
             } else if (gesture == 2 || gesture == 3 || gesture == 6) {
                 commit();
+            } else if (gesture == 7) {
+                selectInLasso();
             }
             gesture = 0; startPts = null; invalidate();
+        }
+
+        /** Select every shape whose bounding box intersects the lasso rectangle. */
+        private void selectInLasso() {
+            float rx0 = Math.min(lx0, lx1), ry0 = Math.min(ly0, ly1);
+            float rx1 = Math.max(lx0, lx1), ry1 = Math.max(ly0, ly1);
+            ArrayList<Shape> picked = new ArrayList<>();
+            if (rx1 - rx0 > 0.005f || ry1 - ry0 > 0.005f) {       // ignore an accidental tap
+                for (Shape s : scene) {
+                    if (rx0 <= s.maxX() && rx1 >= s.minX() && ry0 <= s.maxY() && ry1 >= s.minY())
+                        picked.add(s);
+                }
+            }
+            setMultiSelection(picked);
         }
 
         private void beginResize(int corner) {
@@ -1389,14 +1500,15 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
     }
 
     /** The 8-colour palette as a responsive 4-column grid that fills its weighted height. */
-    private void swatchFlex(LinearLayout parent, final View[] arr, final boolean isFill, float weight) {
+    private LinearLayout swatchFlex(LinearLayout parent, final View[] arr, final boolean isFill, float weight) {
         LinearLayout g = flexCol(parent, weight);
         LinearLayout row = null;
         for (int i = 0; i < PALETTE.length; i++) {
-            if (i % 4 == 0) row = flexRow(g);
+            if (i % 4 == 0) { row = flexRow(g); row.setGravity(Gravity.CENTER_VERTICAL); }
             final int idx = i;
-            View sw = new View(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+            View sw = new SquareView(this);      // height follows width, so swatches stay square
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            lp.gravity = Gravity.CENTER_VERTICAL;
             lp.setMargins(dp(3), dp(3), dp(3), dp(3));
             sw.setLayoutParams(lp);
             sw.setOnClickListener(new View.OnClickListener() {
@@ -1404,6 +1516,28 @@ public class MapControllerActivity extends Activity implements BtLink.Listener {
             });
             arr[i] = sw;
             row.addView(sw);
+        }
+        return g;
+    }
+
+    /** A view whose height equals its (weight-assigned) width, so colour swatches
+     *  stay square however wide the sidebar is dragged. */
+    private static class SquareView extends View {
+        SquareView(Context c) { super(c); }
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            super.onMeasure(wSpec, hSpec);
+            int w = getMeasuredWidth();
+            setMeasuredDimension(w, w);
+        }
+    }
+
+    /** Dim + disable the Fill swatches when Fill is off (e.g. in the Pen tool),
+     *  since picking a fill colour then has no effect. */
+    private void updateFillSwatchesEnabled() {
+        for (View sw : fillSw) {
+            if (sw == null) continue;
+            sw.setAlpha(fillOn ? 1f : 0.3f);
+            sw.setClickable(fillOn);
         }
     }
 
